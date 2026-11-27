@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.env
+data/admin_faces/
+data/evidence/
+data/db/
+models/
+*.engine
+*.pt
+*.mp4
+*.wav

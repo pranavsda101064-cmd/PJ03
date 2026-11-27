@@ -1,0 +1,48 @@
+"""Tests that the shipped YAML configs load and validate."""
+
+from __future__ import annotations
+
+from common.config import (
+    CONFIG_DIR,
+    load_brain,
+    load_memory,
+    load_network,
+    load_perception,
+)
+
+
+def test_config_dir_contains_all_files():
+    assert CONFIG_DIR.is_dir()
+    for name in ("network.yaml", "perception.yaml", "brain.yaml", "memory.yaml"):
+        assert (CONFIG_DIR / name).is_file()
+
+
+def test_network_config():
+    cfg = load_network()
+    assert cfg.perception.port == 8001
+    assert cfg.brain.port == 8002
+    assert cfg.auth_token
+
+
+def test_perception_config():
+    cfg = load_perception()
+    assert cfg.camera.target_fps == 15
+    assert "person" in cfg.detector.classes
+    assert cfg.face.consecutive_matches == 3
+    assert cfg.events.clip_seconds == 10
+
+
+def test_brain_config():
+    cfg = load_brain()
+    assert cfg.llm.backend == "ollama"
+    assert cfg.llm.keep_alive == 0
+    assert cfg.tts.voice == "af_heart"
+    assert cfg.stt.mode == "push_to_talk"
+    assert cfg.agent.max_tool_calls == 3
+
+
+def test_memory_config():
+    cfg = load_memory()
+    assert cfg.embed.dim == 384
+    assert cfg.index.type == "flat_ip"
+    assert cfg.sqlite.path.endswith(".sqlite")

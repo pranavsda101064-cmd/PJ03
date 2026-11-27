@@ -1,0 +1,8 @@
+perception:
+  host: 0.0.0.0
+  port: 8001
+brain:
+  host: 0.0.0.0
+  port: 8002
+jetson_url: "http://JETSON_IP:8001"
+auth_token: "change-me"

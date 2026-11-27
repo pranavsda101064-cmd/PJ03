@@ -1,0 +1,25 @@
+llm:
+  backend: ollama
+  host: "http://127.0.0.1:11434"
+  text_model: "qwen2.5:3b"
+  vision_model: "qwen2.5vl:3b"
+  keep_alive: 0
+  vram_budget_gb: 3.6
+vision:
+  max_side: 640
+stt:
+  model: small
+  compute_type: int8
+  device: cpu
+  vad: silero
+  mode: push_to_talk
+tts:
+  engine: kokoro-onnx
+  voice: af_heart
+  speed: 1.0
+  sample_rate: 24000
+audio:
+  input_device: default
+  output_device: default
+agent:
+  max_tool_calls: 3

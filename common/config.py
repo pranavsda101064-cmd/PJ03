@@ -1,0 +1,215 @@
+"""Typed loaders for the YAML configuration files."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from pydantic import BaseModel, Field
+
+CONFIG_DIR = Path(__file__).resolve().parent.parent / "configs"
+
+
+class Endpoint(BaseModel):
+    """Host and port for one node."""
+
+    host: str
+    port: int
+
+
+class NetworkConfig(BaseModel):
+    """Network topology and shared auth token."""
+
+    perception: Endpoint
+    brain: Endpoint
+    jetson_url: str
+    auth_token: str
+
+
+class CameraConfig(BaseModel):
+    """Camera source selection and timing."""
+
+    type: Literal["rtsp", "mjpeg", "file", "webcam"]
+    url: str | None = None
+    file: str | None = None
+    index: int = 0
+    target_fps: int = 15
+    reconnect_s: float = 2.0
+
+
+class DetectorConfig(BaseModel):
+    """Object detector settings."""
+
+    weights: str
+    imgsz: int = 640
+    conf: float = 0.35
+    classes: list[str] = Field(default_factory=list)
+
+
+class TrackerConfig(BaseModel):
+    """Tracker selection."""
+
+    type: str = "bytetrack"
+
+
+class FaceConfig(BaseModel):
+    """Admin face match settings."""
+
+    yunet_model: str
+    sface_model: str
+    check_every_n_frames: int = 5
+    consecutive_matches: int = 3
+    threshold: float = 0.363
+
+
+class PoseConfig(BaseModel):
+    """Pose throttling settings."""
+
+    max_hz: float = 5.0
+
+
+class EventsConfig(BaseModel):
+    """Event debouncing and evidence settings."""
+
+    debounce_frames: int = 5
+    evidence_dir: str = "data/evidence"
+    clip_seconds: int = 10
+
+
+class PerceptionConfig(BaseModel):
+    """Full perception node configuration."""
+
+    camera: CameraConfig
+    detector: DetectorConfig
+    tracker: TrackerConfig
+    face: FaceConfig
+    pose: PoseConfig
+    zones: dict[str, list[list[float]]] = Field(default_factory=dict)
+    events: EventsConfig
+
+
+class LLMConfig(BaseModel):
+    """Language model backend settings."""
+
+    backend: str = "ollama"
+    host: str
+    text_model: str
+    vision_model: str
+    keep_alive: int = 0
+    vram_budget_gb: float = 3.6
+
+
+class VisionConfig(BaseModel):
+    """Vision question answering settings."""
+
+    max_side: int = 640
+
+
+class STTConfig(BaseModel):
+    """Speech to text settings."""
+
+    model: str = "small"
+    compute_type: str = "int8"
+    device: str = "cpu"
+    vad: str = "silero"
+    mode: str = "push_to_talk"
+
+
+class TTSConfig(BaseModel):
+    """Text to speech settings."""
+
+    engine: str = "kokoro-onnx"
+    voice: str = "af_heart"
+    speed: float = 1.0
+    sample_rate: int = 24000
+
+
+class AudioConfig(BaseModel):
+    """Audio device selection."""
+
+    input_device: str | int = "default"
+    output_device: str | int = "default"
+
+
+class AgentConfig(BaseModel):
+    """Tool calling limits."""
+
+    max_tool_calls: int = 3
+
+
+class BrainConfig(BaseModel):
+    """Full brain node configuration."""
+
+    llm: LLMConfig
+    vision: VisionConfig
+    stt: STTConfig
+    tts: TTSConfig
+    audio: AudioConfig
+    agent: AgentConfig
+
+
+class EmbedConfig(BaseModel):
+    """Embedding model settings."""
+
+    model: str
+    device: str = "cpu"
+    dim: int = 384
+
+
+class IndexConfig(BaseModel):
+    """Vector index settings."""
+
+    path: str
+    type: str = "flat_ip"
+
+
+class SQLiteConfig(BaseModel):
+    """Metadata database settings."""
+
+    path: str
+
+
+class RetentionConfig(BaseModel):
+    """Memory retention limits."""
+
+    days: int = 30
+    max_items: int = 100000
+
+
+class MemoryConfig(BaseModel):
+    """Full memory configuration."""
+
+    embed: EmbedConfig
+    index: IndexConfig
+    sqlite: SQLiteConfig
+    retention: RetentionConfig
+
+
+def load_yaml(path: str | Path) -> dict[str, Any]:
+    """Load a YAML file and require a mapping at the root."""
+    with Path(path).open("r", encoding="utf-8") as fh:
+        data = yaml.safe_load(fh) or {}
+    if not isinstance(data, dict):
+        raise ValueError(f"config root must be a mapping: {path}")
+    return data
+
+
+def load_network(path: str | Path | None = None) -> NetworkConfig:
+    """Load and validate network.yaml."""
+    return NetworkConfig.model_validate(load_yaml(path or CONFIG_DIR / "network.yaml"))
+
+
+def load_perception(path: str | Path | None = None) -> PerceptionConfig:
+    """Load and validate perception.yaml."""
+    return PerceptionConfig.model_validate(load_yaml(path or CONFIG_DIR / "perception.yaml"))
+
+
+def load_brain(path: str | Path | None = None) -> BrainConfig:
+    """Load and validate brain.yaml."""
+    return BrainConfig.model_validate(load_yaml(path or CONFIG_DIR / "brain.yaml"))
+
+
+def load_memory(path: str | Path | None = None) -> MemoryConfig:
+    """Load and validate memory.yaml."""
+    return MemoryConfig.model_validate(load_yaml(path or CONFIG_DIR / "memory.yaml"))

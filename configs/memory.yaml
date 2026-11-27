@@ -1,0 +1,12 @@
+embed:
+  model: BAAI/bge-small-en-v1.5
+  device: cpu
+  dim: 384
+index:
+  path: data/db/memory.faiss
+  type: flat_ip
+sqlite:
+  path: data/db/memory.sqlite
+retention:
+  days: 30
+  max_items: 100000
