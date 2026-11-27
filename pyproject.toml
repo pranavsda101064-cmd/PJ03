@@ -17,6 +17,7 @@ dependencies = [
 [project.optional-dependencies]
 perception = [
     "ultralytics>=8.3",
+    "lap>=0.5.12",
     "opencv-python>=4.10",
     "mediapipe>=0.10",
     "faiss-cpu>=1.8",
@@ -42,6 +43,7 @@ dev = [
 ]
 all = [
     "ultralytics>=8.3",
+    "lap>=0.5.12",
     "opencv-python>=4.10",
     "mediapipe>=0.10",
     "faiss-cpu>=1.8",

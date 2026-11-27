@@ -50,9 +50,11 @@ class DetectorConfig(BaseModel):
 
 
 class TrackerConfig(BaseModel):
-    """Tracker selection."""
+    """Tracker selection and matching thresholds."""
 
     type: str = "bytetrack"
+    match_iou: float = 0.3
+    max_age: int = 30
 
 
 class FaceConfig(BaseModel):

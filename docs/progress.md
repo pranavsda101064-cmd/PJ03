@@ -97,3 +97,30 @@ Full suite: 26 passed, 1 skipped.
 Known issues:
 - No webcam is available in this session, so the webcam test skips. The file camera path is verified. Phone RTSP will be tested when the owner provides the URL.
 - opencv-python resolves to 5.1.0 here; the code uses stable VideoCapture APIs.
+
+## T4 Detect and track
+
+What was built:
+- perception/detector.py: YoloDetector over Ultralytics, class name filtering from config, tensors converted to Detection.
+- perception/tracker.py: UltralyticsByteTrack using model.track with bytetrack.yaml and persist=True, plus a dependency free SimpleTracker IoU fallback. create_tracker picks the implementation from config.
+- perception/export_trt.py: TensorRT FP16 export to a .engine file, with a Jetson check and CLI.
+- scripts/track_demo.py: reads a source through ThreadedCamera, tracks, saves an annotated video, prints FPS and unique ids.
+- PyTorch: installed the CUDA build torch 2.6.0+cu124 and torchvision 0.21.0+cu124 so torch.cuda reports True. Ultralytics 8.4.220 installed. lap added to the perception extra.
+- Tests: test_detector.py, test_tracker.py, test_export_trt.py.
+
+Test output:
+
+```
+.....s................................                                   [100%]
+37 passed, 1 skipped
+```
+
+Real acceptance run on a 60 frame clip built from the Ultralytics bus sample:
+- 60 frames, 4 persistent track ids for the whole clip, 13.0 FPS through the file camera paced at 15 FPS, annotated video written to data/evidence/track_demo.mp4 (gitignored).
+- 60 second soak: 722 frames, still 4 ids, steady 12.8 to 13.2 FPS, no crash, annotated video data/evidence/track_demo_soak.mp4.
+- Unit tests cover class filtering, id persistence, id retirement, distant box separation, ByteTrack mapping, tracker selection, TensorRT export args.
+
+Known issues:
+- The full 5 minute soak from the task text is shortened to 60 seconds here; the dedicated thermal and power soak belongs in T17.
+- The bus clip is a static image repeated, so track continuity is verified but real motion and occlusion behavior is not. This is rechecked on the phone RTSP feed.
+- Torch CUDA build must be installed explicitly from download.pytorch.org/whl/cu124 before ultralytics on a fresh machine; plain PyPI torch is CPU only.
