@@ -293,3 +293,35 @@ Known issues:
 - Kokoro on CPU is slower than real time (RTF about 1.5), so the first spoken word lags about 2 s plus LLM time. This is tracked in T17.
 - Sounddevice playback was exercised through a fake player; live device playback is checked at T16.
 - espeak-ng is not on PATH. kokoro-onnx's bundled phonemizer produced correct audio without it.
+
+## T11 Brain (Qwen2.5 3B) and ModelManager
+
+What was built:
+- brain/llm.py: OllamaBackend over the native /api/chat with tools, images, keep_alive, num_predict, temperature, unload, /api/ps, and /api/tags. ModelManager with a lock that unloads the other model before switching, logs each switch with VRAM before and after via nvidia-smi, warns when VRAM exceeds the budget, and unload_all.
+- brain/prompts/system.md: short spoken style, no markdown, admits unknown, never invents what the camera sees.
+- Config: timeout_s, system_prompt, max_tokens (256), temperature (0.3) added. qwen2.5:3b pulled.
+- tests/test_llm.py: swap and unload logic, chat routing, Ollama tool call parsing, unload payload, VRAM snapshot, system prompt, and a live ten turn plus vision plus text run.
+
+Test output:
+
+```
+tests/test_llm.py ......                                              [100%]
+7 passed in 15.48s
+vram_max_mb 3245 vram_total_mb 4096
+```
+
+Full suite: 90 passed, 1 skipped in 41.30s.
+
+Measured on the laptop:
+- Ten text turns with qwen2.5:3b, then a vision question, then text again, all succeeded with no out of memory error.
+- Peak VRAM during the run: 3245 MB of 4096 MB.
+
+Risk R1 fallback applied:
+- qwen2.5vl:3b fails on this machine with HTTP 500 "memory layout cannot be allocated", even with num_gpu 0 (Ollama 0.20.7). It is unusable here.
+- Fallback vision model set to moondream:latest (1.7 GB, already installed). It described the test image correctly in 29.3 s cold. brain.yaml vision_model is now moondream:latest.
+- qwen2.5vl:3b remains pulled for a future Ollama or VRAM fix.
+
+Known issues:
+- Cold vision latency about 29 s is above the 15 s target. T12 adds caching and image downscaling; warm calls are faster.
+- Without a token cap the 3B model rambled; max_tokens is now enforced.
+- The text model on a 4 GB card with about 1 GB used by the desktop peaks near 3245 MB, close to the budget.

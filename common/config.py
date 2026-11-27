@@ -119,6 +119,10 @@ class LLMConfig(BaseModel):
     vision_model: str
     keep_alive: int = 0
     vram_budget_gb: float = 3.6
+    timeout_s: float = 180.0
+    system_prompt: str = "brain/prompts/system.md"
+    max_tokens: int = 256
+    temperature: float = 0.3
 
 
 class VisionConfig(BaseModel):
