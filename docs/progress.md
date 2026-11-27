@@ -49,3 +49,31 @@ Known issues:
 - Python 3.15 not used because the dependency set does not support it (documented above).
 - MediaPipe, ultralytics, faiss-cpu install and runtime smoke tests happen in their own tasks (T4, T5, T6, T13).
 - qwen2.5:3b pull is deferred to T11.
+
+## T2 Recon
+
+What was built:
+- perception/recon.py: collects OS, CPU, RAM, disk, nvidia-smi GPU and CUDA version, torch/CUDA availability, TensorRT, JetPack, tegrastats and nvpmodel presence, ffmpeg and ollama presence. Writes docs/recon.json.
+- tests/test_recon.py.
+
+Measured on the laptop:
+- OS: Windows 11, 10.0.26300, AMD64.
+- CPU: Ryzen 7 4800H, 8 physical, 16 logical.
+- RAM: 32175 MB total, 19373 MB available.
+- Disk: 187.53 GB free on D:.
+- GPU: NVIDIA GeForce RTX 3050 Ti Laptop, 4096 MB total, 3124 MB free, driver 596.36.
+- CUDA: 13.2 (driver). torch not yet installed in the venv; installed in T4 with the cu124 build.
+- TensorRT: not installed (expected on laptop).
+- Jetson: false (board not in hand).
+- Tools: nvidia-smi yes, ffmpeg yes, ollama yes, tegrastats and nvpmodel no.
+
+Test output:
+
+```
+....................                                                     [100%]
+20 passed
+```
+
+Known issues:
+- torch and TensorRT report as absent until their tasks install or use them.
+- On Jetson, nvpmodel -q output will populate the power mode field automatically.
