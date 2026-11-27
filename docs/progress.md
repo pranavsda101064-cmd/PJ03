@@ -207,3 +207,31 @@ Acceptance check:
 Known issues:
 - Evidence and clips are written under data/evidence (gitignored), per the privacy rule R8.
 - Zone assignment uses the box center only. Large boxes straddling two zones resolve to the center zone.
+
+## T8 Jetson API (state and snapshot)
+
+What was built:
+- perception/pipeline.py: PerceptionPipeline wires camera, ByteTrack, admin face, pose, and the event engine into one loop. Maintains State, annotated and raw latest frames, event history, zone summaries, FPS and per step latency, and a health dict.
+- perception/api.py: FastAPI app with GET /health, GET /state, GET /snapshot (?annotated=1), GET /events (since, limit), WS /events/stream, GET /zones, POST /zones. Bearer token from network.yaml is required. Websocket token passed as a query parameter.
+- perception/main.py: CLI that starts the loop and serves the API on the configured host and port.
+- tests/test_api.py and tests/test_pipeline.py.
+
+Test output:
+
+```
+68 passed, 1 skipped, 1 warning in 8.74s
+```
+
+Real uvicorn smoke test with a file camera through the full stack (YOLO, ByteMatch, face, pose, events):
+- GET /health: status ok, 9.87 fps, 24.03 ms latency, 4 tracks, camera connected, frame age 0.044 s.
+- GET /state: 4 tracks.
+- GET /snapshot?annotated=1: HTTP 200, image/jpeg, 347338 bytes.
+- GET /events: 12 events, types person_enter, object_enter_zone, unknown_person.
+- GET /zones: screen zone returned.
+- Unauthenticated GET /state: HTTP 401.
+- WS /events/stream: injected event pushed in 112.2 ms, under the 500 ms target.
+
+Known issues:
+- Websocket uses a 100 ms server side poll over the event history, not a push queue. Measured latency is 112 ms.
+- The TestClient emits a Starlette deprecation warning about httpx versus httpx2. Tests pass; noted for a later dependency cleanup.
+- Zones are replaced wholesale on POST /zones.

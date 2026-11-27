@@ -1,0 +1,217 @@
+"""Wire camera, tracking, face, pose, and events into one running loop."""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections import deque
+from typing import Any
+
+import cv2
+import numpy as np
+
+from common.config import NetworkConfig, PerceptionConfig
+from common.schemas import Event, FaceResult, PoseResult, State, Track, ZoneSummary
+from common.timing import FPSMeter
+from perception.camera import create_camera
+from perception.events import EventEngine
+from perception.face import AdminFaceMatcher
+from perception.pose import create_pose_estimator
+from perception.tracker import create_tracker
+
+LOGGER = logging.getLogger(__name__)
+
+
+class PerceptionPipeline:
+    """Runs the perception loop and serves the latest state and frames."""
+
+    def __init__(
+        self,
+        perception: PerceptionConfig,
+        network: NetworkConfig | None = None,
+        camera: Any | None = None,
+        tracker: Any | None = None,
+        face: Any | None = None,
+        pose: Any | None = None,
+        events: EventEngine | None = None,
+    ) -> None:
+        self.perception = perception
+        self.network = network
+        self.camera = camera if camera is not None else create_camera(perception.camera)
+        self.tracker = tracker if tracker is not None else create_tracker(perception.tracker, perception.detector)
+        self.face = face if face is not None else AdminFaceMatcher(perception.face)
+        self.pose = pose if pose is not None else create_pose_estimator(perception.pose, perception.detector)
+        self.events = events if events is not None else EventEngine(perception.events, perception.zones)
+        self._history: deque[Event] = deque(maxlen=2000)
+        self._recent: deque[Event] = deque(maxlen=10)
+        self._lock = threading.RLock()
+        self._state = State(ts=time.time(), fps=0.0, latency_ms=0.0)
+        self._latest: np.ndarray | None = None
+        self._latest_annotated: np.ndarray | None = None
+        self._last_ts = -1.0
+        self._started = time.time()
+        self._fps = FPSMeter(window=30)
+        self._thread: threading.Thread | None = None
+        self._stop = threading.Event()
+
+    def process(self, frame: np.ndarray, ts: float) -> list[Event]:
+        """Run one perception step and update shared state."""
+        started = time.perf_counter()
+        tracks: list[Track] = list(self.tracker.update([], frame))
+        person_boxes = [(track.track_id, track.box) for track in tracks if track.label == "person"]
+        face_results: list[FaceResult] = self.face.identify(frame, person_boxes) if person_boxes else []
+        pose_results: list[PoseResult] = self.pose.estimate(frame, person_boxes) if person_boxes else []
+        zones = self.events.zones
+        if zones:
+            for track in tracks:
+                track.zone = self.events.zone_for_track(track, frame.shape)
+        new_events = self.events.update(tracks, frame, face_results, pose_results, ts=ts)
+        latency = (time.perf_counter() - started) * 1000.0
+        fps = self._fps.tick()
+        annotated = self._annotate(frame, tracks, face_results, pose_results)
+        with self._lock:
+            for event in new_events:
+                self._history.append(event)
+                self._recent.append(event)
+            self._latest = frame.copy()
+            self._latest_annotated = annotated
+            self._state = State(
+                ts=ts,
+                fps=round(fps, 2),
+                latency_ms=round(latency, 2),
+                tracks=tracks,
+                admin_present=any(result.is_admin for result in face_results),
+                zones=self._zone_summary(tracks),
+                last_events=list(self._recent),
+            )
+        return new_events
+
+    def _zone_summary(self, tracks: list[Track]) -> dict[str, ZoneSummary]:
+        summary: dict[str, ZoneSummary] = {}
+        for name in self.events.zones:
+            members = [track for track in tracks if track.zone == name]
+            summary[name] = ZoneSummary(count=len(members), labels=[track.label for track in members])
+        return summary
+
+    def _annotate(
+        self,
+        frame: np.ndarray,
+        tracks: list[Track],
+        face_results: list[FaceResult],
+        pose_results: list[PoseResult],
+    ) -> np.ndarray:
+        canvas = frame.copy()
+        admin_map = {result.track_id: result.is_admin for result in face_results}
+        pose_map = {result.track_id: result for result in pose_results}
+        for track in tracks:
+            x1, y1, x2, y2 = (int(v) for v in track.box)
+            is_admin = admin_map.get(track.track_id, False)
+            color = (0, 255, 0) if is_admin else (0, 165, 255) if track.label == "person" else (255, 200, 0)
+            cv2.rectangle(canvas, (x1, y1), (x2, y2), color, 2)
+            label = f"{track.label}:{track.track_id}"
+            if is_admin:
+                label += " ADMIN"
+            if track.zone:
+                label += f" [{track.zone}]"
+            cv2.putText(canvas, label, (x1, max(12, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
+            pose = pose_map.get(track.track_id)
+            if pose is not None and pose.posture != "unknown":
+                text = pose.posture if not pose.gesture else f"{pose.posture} {pose.gesture}"
+                cv2.putText(canvas, text, (x1, min(canvas.shape[0] - 6, y2 + 18)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+        return canvas
+
+    def get_state(self) -> State:
+        """Return the latest State snapshot."""
+        with self._lock:
+            return self._state
+
+    def get_events(self, since: float = 0.0, limit: int = 100) -> list[Event]:
+        """Return events newer than since, oldest first, capped at limit."""
+        with self._lock:
+            events = [event for event in self._history if event.ts > since]
+        return events[-limit:]
+
+    def snapshot(self, annotated: bool = False) -> bytes | None:
+        """Return the latest frame encoded as JPEG, or None if no frame yet."""
+        with self._lock:
+            frame = self._latest_annotated if annotated else self._latest
+        if frame is None:
+            return None
+        ok, buffer = cv2.imencode(".jpg", frame)
+        if not ok:
+            return None
+        return buffer.tobytes()
+
+    def get_zones(self) -> dict[str, list[list[float]]]:
+        """Return the current zones."""
+        return self.events.zones
+
+    def set_zones(self, zones: dict[str, list[list[float]]]) -> dict[str, list[list[float]]]:
+        """Replace the current zones."""
+        self.events.set_zones(zones)
+        return self.events.zones
+
+    def health(self) -> dict[str, Any]:
+        """Return a compact health dict for the API."""
+        with self._lock:
+            state = self._state
+            history = len(self._history)
+        camera_health = self.camera.health() if hasattr(self.camera, "health") else {}
+        connected = bool(camera_health.get("connected", True))
+        return {
+            "status": "ok" if connected else "degraded",
+            "fps": round(state.fps, 2),
+            "uptime_s": round(time.time() - self._started, 1),
+            "latency_ms": round(state.latency_ms, 2),
+            "tracks": len(state.tracks),
+            "admin_present": state.admin_present,
+            "events": history,
+            "camera": camera_health,
+        }
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                ok, frame, ts = self.camera.read()
+            except Exception:
+                LOGGER.exception("camera read failed")
+                self._stop.wait(0.1)
+                continue
+            if not ok or frame is None:
+                self._stop.wait(0.01)
+                continue
+            if ts == self._last_ts:
+                self._stop.wait(0.005)
+                continue
+            self._last_ts = ts
+            try:
+                self.process(frame, ts)
+            except Exception:
+                LOGGER.exception("perception step failed")
+                self._stop.wait(0.05)
+
+    def start(self) -> None:
+        """Start the background perception thread."""
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._started = time.time()
+        self._thread = threading.Thread(target=self._run, name="perception", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        """Stop the loop and release the camera."""
+        self._stop.set()
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=5.0)
+        close = getattr(self.camera, "close", None)
+        if close is not None:
+            close()
+
+    def __enter__(self) -> "PerceptionPipeline":
+        self.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.stop()
