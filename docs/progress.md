@@ -352,3 +352,31 @@ Measured on the laptop:
 Known issues:
 - Vision uses moondream:latest because qwen2.5vl:3b is unusable here (R1, recorded in T11).
 - The cache key includes the exact downscaled JPEG hash, so a live scene with compression noise will usually miss the cache. It mainly helps rapid repeats on a still frame.
+
+## T13 Memory (BGE-small + FAISS)
+
+What was built:
+- brain/memory.py: FaissMemoryStore implementing MemoryStore. BgeEmbedder uses BAAI/bge-small-en-v1.5 on CPU with L2 normalized vectors. FAISS IndexFlatIP gives cosine similarity. SQLite stores id, ts, type, source, text, evidence_path, deleted flag, faiss_row, and the raw vector blob.
+- add, search (with k), soft delete, prune, count, close, and context manager. Search supports since/until, type, source, and time_range values last hour, today, yesterday, last day, last week.
+- On startup the FAISS index is loaded if its size matches SQLite, otherwise it is rebuilt from the stored vectors. Index writes are atomic through a temp file and os.replace. Retention by age and max items is applied on startup.
+- tests/test_memory.py.
+
+Test output:
+
+```
+tests/test_memory.py ........                                           [100%]
+8 passed in 38.58s
+```
+
+Full suite: 106 passed, 1 skipped in 52.92s.
+
+Acceptance checks:
+- 50 mixed memories added; a meaning based query returned the three relevant key and bag memories.
+- Restart persistence: a store reopened from the same files returned the stored memories.
+- Real BGE-small embeddings: "where did I leave my keys?" ranked the keys memory first.
+- Time, since/until, type filters, soft delete, and dimension mismatch all tested.
+
+Known issues:
+- Deletes are tombstones; vectors stay in the FAISS index until a rebuild. Search filters them out.
+- FAISS Flat is used because the corpus is far below 100k vectors. IVF is unnecessary here.
+- The BGE model is downloaded to the HF cache at setup and is not committed.
