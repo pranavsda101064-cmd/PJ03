@@ -55,16 +55,16 @@ class FaceMatcher(ABC):
     """Decides whether tracked people are the enrolled admin."""
 
     @abstractmethod
-    def identify(self, frame: Frame, person_boxes: list[list[float]]) -> list[FaceResult]:
-        """Return one face match result per person box."""
+    def identify(self, frame: Frame, person_boxes: list[tuple[int, list[float]]]) -> list[FaceResult]:
+        """Return one face match result per (track_id, box)."""
 
 
 class PoseEstimator(ABC):
     """Estimates posture and gestures for tracked people."""
 
     @abstractmethod
-    def estimate(self, frame: Frame, person_boxes: list[list[float]]) -> list[PoseResult]:
-        """Return one pose result per person box."""
+    def estimate(self, frame: Frame, person_boxes: list[tuple[int, list[float]]]) -> list[PoseResult]:
+        """Return one pose result per (track_id, box)."""
 
 
 class STT(ABC):

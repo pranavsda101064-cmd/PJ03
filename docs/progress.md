@@ -124,3 +124,33 @@ Known issues:
 - The full 5 minute soak from the task text is shortened to 60 seconds here; the dedicated thermal and power soak belongs in T17.
 - The bus clip is a static image repeated, so track continuity is verified but real motion and occlusion behavior is not. This is rechecked on the phone RTSP feed.
 - Torch CUDA build must be installed explicitly from download.pytorch.org/whl/cu124 before ultralytics on a fresh machine; plain PyPI torch is CPU only.
+
+## T5 Admin face
+
+What was built:
+- perception/face.py: AdminFaceMatcher. YuNet detects the largest face inside each person box, SFace produces a 128 dim embedding, cosine match is compared to the enrolled embeddings at the config threshold (0.363). Consecutive match counter (config, default 3) gates the admin flag. Face checks are throttled by check_every_n_frames and cached per track id.
+- Enrollment helpers: enroll, set_enrollments, save_embeddings and npz load on startup with individual embeddings plus the mean.
+- scripts/enroll_admin.py: enrol from an image folder or a webcam (press c to capture, q to quit).
+- Models: OpenCV Zoo YuNet 2023mar (232 KB) and SFace 2021dec (38.7 MB) in models/ (gitignored).
+- tests/test_face.py: consecutive logic, threshold reject, no face, save and reload, real model admin against unknown.
+
+Test output:
+
+```
+tests/test_face.py .....                                                 [100%]
+5 passed in 0.56s
+```
+
+Full suite: 42 passed, 1 skipped.
+
+Measured with real models on OpenCV sample faces:
+- Same person embedding self match: 1.0.
+- Different person (Lena against Messi): 0.127.
+- Threshold 0.363 separates them cleanly.
+- Admin (Lena) reported is_admin true, different face reported is_admin false.
+- Enrollment script produced 3 embeddings of shape (3, 128) and a mean of shape (1, 128).
+
+Known issues:
+- No liveness detection in v1 (R5). A printed photo or a phone screen showing the admin face will match and be treated as admin. This is convenience security, not strong authentication. Documented as a known spoofing weakness.
+- Fewer than 10 enrolment photos gives a warning; 10 to 20 is recommended.
+- Face models are not committed. Tests that need them skip when models/ is empty.
