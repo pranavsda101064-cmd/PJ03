@@ -1,0 +1,157 @@
+"""Tests for vision question answering."""
+
+from __future__ import annotations
+
+import base64
+import time
+from pathlib import Path
+
+import cv2
+import httpx
+import numpy as np
+import pytest
+
+from brain.llm import ModelManager, build_messages, load_system_prompt
+from brain.vision_qa import VisionQA
+from common.config import load_brain, load_network
+from common.schemas import LLMReply
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class FakeManager:
+    def __init__(self, text="A cup is on the table."):
+        self.text = text
+        self.calls = []
+
+    def chat(self, kind, messages, tools=None):
+        self.calls.append((kind, messages))
+        return LLMReply(text=self.text, model="moondream")
+
+    def model_for(self, kind):
+        return "moondream"
+
+
+def jpeg(width: int, height: int) -> bytes:
+    image = np.zeros((height, width, 3), dtype=np.uint8)
+    image[:, :] = (20, 120, 200)
+    ok, buffer = cv2.imencode(".jpg", image)
+    assert ok
+    return buffer.tobytes()
+
+
+def snapshot_client(content: bytes, status: int = 200):
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["path"] = request.url.path
+        seen["auth"] = request.headers.get("authorization")
+        return httpx.Response(status, content=content, headers={"content-type": "image/jpeg"})
+
+    return httpx.Client(transport=httpx.MockTransport(handler)), seen
+
+
+def build(manager, content, max_side=640, cache_s=5.0, status=200):
+    brain = load_brain()
+    network = load_network()
+    brain.vision.max_side = max_side
+    brain.vision.cache_s = cache_s
+    client, seen = snapshot_client(content, status=status)
+    return VisionQA(brain, network, manager=manager, client=client), seen, brain
+
+
+def test_ask_fetches_authenticated_snapshot():
+    manager = FakeManager()
+    qa, seen, _ = build(manager, jpeg(200, 200))
+    answer = qa.ask("What is on the table?")
+    assert answer.text == "A cup is on the table."
+    assert answer.cached is False
+    assert seen["path"] == "/snapshot"
+    assert seen["auth"] == "Bearer change-me"
+    assert manager.calls[0][0] == "vision"
+
+
+def test_downscales_and_attaches_image():
+    manager = FakeManager()
+    qa, _, brain = build(manager, jpeg(1000, 500), max_side=640)
+    qa.ask("Describe the view.")
+    message = manager.calls[0][1][-1]
+    encoded = message["images"][0]
+    image = cv2.imdecode(np.frombuffer(base64.b64decode(encoded), dtype=np.uint8), cv2.IMREAD_COLOR)
+    assert max(image.shape[:2]) == brain.vision.max_side
+
+
+def test_cache_reuses_same_question_and_scene():
+    manager = FakeManager()
+    qa, _, _ = build(manager, jpeg(200, 200))
+    first = qa.ask("What is on the table?")
+    second = qa.ask("What is on the table?")
+    assert first.cached is False
+    assert second.cached is True
+    assert len(manager.calls) == 1
+    third = qa.ask("Who is there?")
+    assert third.cached is False
+    assert len(manager.calls) == 2
+
+
+def test_cache_expires():
+    manager = FakeManager()
+    qa, _, _ = build(manager, jpeg(200, 200), cache_s=0.0)
+    qa.ask("What is on the table?")
+    time.sleep(0.02)
+    second = qa.ask("What is on the table?")
+    assert second.cached is False
+    assert len(manager.calls) == 2
+
+
+def test_frame_bytes_skip_fetch():
+    manager = FakeManager()
+    qa, seen, _ = build(manager, jpeg(200, 200))
+    qa.ask("What is this?", frame_bytes=jpeg(120, 120))
+    assert "path" not in seen
+    assert manager.calls
+
+
+def test_http_error_raises():
+    manager = FakeManager()
+    qa, _, _ = build(manager, b"", status=500)
+    with pytest.raises(httpx.HTTPStatusError):
+        qa.ask("What is on the table?")
+
+
+def test_invalid_image_raises():
+    manager = FakeManager()
+    qa, _, _ = build(manager, b"not an image")
+    with pytest.raises(ValueError):
+        qa.ask("What is on the table?")
+
+
+def _ollama_available() -> bool:
+    cfg = load_brain().llm
+    try:
+        return httpx.get(cfg.host + "/api/tags", timeout=2).status_code == 200
+    except Exception:
+        return False
+
+
+@pytest.mark.timeout(600)
+@pytest.mark.skipif(not _ollama_available(), reason="ollama server not reachable")
+def test_real_vision_then_text():
+    brain = load_brain()
+    network = load_network()
+    brain.llm.keep_alive = 60
+    brain.llm.max_tokens = 64
+    brain.vision.max_side = 320
+    manager = ModelManager(brain.llm)
+    client, _ = snapshot_client((ROOT / "tests" / "data" / "lena.jpg").read_bytes())
+    qa = VisionQA(brain, network, manager=manager, client=client)
+    try:
+        answer = qa.ask("Describe this image in one short sentence.")
+        assert answer.text.strip()
+        system = load_system_prompt(brain.llm.system_prompt)
+        reply = manager.chat("text", build_messages(system, [], "Say ok in one word."))
+        assert reply.text.strip()
+        print("vision_s", round(answer.elapsed_s, 2), "model", answer.model, "text_reply", repr(reply.text[:40]))
+    finally:
+        manager.unload_all()
+        manager.close()

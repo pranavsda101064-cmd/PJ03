@@ -325,3 +325,30 @@ Known issues:
 - Cold vision latency about 29 s is above the 15 s target. T12 adds caching and image downscaling; warm calls are faster.
 - Without a token cap the 3B model rambled; max_tokens is now enforced.
 - The text model on a 4 GB card with about 1 GB used by the desktop peaks near 3245 MB, close to the budget.
+
+## T12 Vision Q&A
+
+What was built:
+- brain/vision_qa.py: VisionQA fetches /snapshot from the perception node with the bearer token, decodes and downscales the image so the longest side is vision.max_side, re-encodes JPEG, and asks the vision model through ModelManager.chat("vision"). Returns VisionAnswer with text, model, cached flag, elapsed time, and image hash.
+- Cache keyed on the normalized question plus the hash of the downscaled JPEG, with cache_s expiry. Identical question on an unchanged image within the window returns the cached answer.
+- Config: vision cache_s and jpeg_quality added.
+- tests/test_vision_qa.py.
+
+Test output:
+
+```
+tests/test_vision_qa.py .......                                          [100%]
+8 passed in 7.14s
+vision_s 3.17 model moondream:latest text_reply 'Ok'
+```
+
+Full suite: 98 passed, 1 skipped in 43.70s.
+
+Measured on the laptop:
+- Real vision question over a snapshot answered in 3.17 s warm, then a text question immediately after returned Ok, so the model swap works.
+- Downscale verified: a 1000x500 snapshot is sent to the model at longest side 640.
+- Auth header, cache reuse, cache expiry, invalid image, and HTTP error paths covered.
+
+Known issues:
+- Vision uses moondream:latest because qwen2.5vl:3b is unusable here (R1, recorded in T11).
+- The cache key includes the exact downscaled JPEG hash, so a live scene with compression noise will usually miss the cache. It mainly helps rapid repeats on a still frame.

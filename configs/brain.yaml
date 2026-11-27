@@ -11,6 +11,8 @@ llm:
   temperature: 0.3
 vision:
   max_side: 640
+  cache_s: 5.0
+  jpeg_quality: 85
 stt:
   model: small
   compute_type: int8

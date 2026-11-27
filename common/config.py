@@ -129,6 +129,8 @@ class VisionConfig(BaseModel):
     """Vision question answering settings."""
 
     max_side: int = 640
+    cache_s: float = 5.0
+    jpeg_quality: int = 85
 
 
 class STTConfig(BaseModel):
