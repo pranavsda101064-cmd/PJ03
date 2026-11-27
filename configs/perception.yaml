@@ -40,3 +40,7 @@ events:
   debounce_frames: 5
   evidence_dir: data/evidence
   clip_seconds: 10
+  save_clips: true
+  clip_fps: 15.0
+  clip_max_side: 640
+  important_events: [person_enter, admin_seen, unknown_person, loud_sound]

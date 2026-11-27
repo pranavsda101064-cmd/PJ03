@@ -181,3 +181,29 @@ Known issues:
 - MediaPipe 1.2.3 ships the Tasks API only, no mediapipe.solutions. The Tasks PoseLandmarker with pose_landmarker_lite.task is used instead of the legacy solutions API.
 - Thumbs up is not implemented. Raised hand and wave are; wave uses a simple wrist direction change counter.
 - The lite model prints harmless LiteRT sparsity warnings on load.
+
+## T7 Events (zones and evidence)
+
+What was built:
+- perception/events.py: EventEngine with normalized polygon zones, ray casting point in polygon, debounced transitions, and per event JPEG snapshots. Emits person_enter, person_exit, object_enter_zone, object_exit_zone, admin_seen, admin_lost, unknown_person, posture_change, gesture, and injected loud_sound via emit_external.
+- Rolling clip buffer of the last clip_seconds (downscaled to clip_max_side) written to mp4 for important events only (config list).
+- Runtime zone replacement via set_zones for the T8 POST /zones endpoint.
+- tests/test_events.py: polygon test, single zone enter and exit with evidence, person enter and exit, admin seen and lost, unknown once, posture change, gesture, external event, clip saving.
+
+Test output:
+
+```
+tests/test_events.py .......                                             [100%]
+7 passed in 0.39s
+```
+
+Full suite: 57 passed, 1 skipped.
+
+Acceptance check:
+- A person crossing the door zone produced exactly one object_enter_zone and one object_exit_zone, each with a JPEG snapshot that exists on disk.
+- Debounce verified: no zone event after a single inside frame, event on the second consecutive frame.
+- Important event clips written as mp4 when the buffer has at least two frames.
+
+Known issues:
+- Evidence and clips are written under data/evidence (gitignored), per the privacy rule R8.
+- Zone assignment uses the box center only. Large boxes straddling two zones resolve to the center zone.

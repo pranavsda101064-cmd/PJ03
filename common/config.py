@@ -85,11 +85,17 @@ class PoseConfig(BaseModel):
 
 
 class EventsConfig(BaseModel):
-    """Event debouncing and evidence settings."""
+    """Event debouncing, evidence, and clip settings."""
 
     debounce_frames: int = 5
     evidence_dir: str = "data/evidence"
     clip_seconds: int = 10
+    save_clips: bool = True
+    clip_fps: float = 15.0
+    clip_max_side: int = 640
+    important_events: list[str] = Field(
+        default_factory=lambda: ["person_enter", "admin_seen", "unknown_person", "loud_sound"]
+    )
 
 
 class PerceptionConfig(BaseModel):
