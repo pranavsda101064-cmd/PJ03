@@ -235,3 +235,33 @@ Known issues:
 - Websocket uses a 100 ms server side poll over the event history, not a push queue. Measured latency is 112 ms.
 - The TestClient emits a Starlette deprecation warning about httpx versus httpx2. Tests pass; noted for a later dependency cleanup.
 - Zones are replaced wholesale on POST /zones.
+
+## T9 Hear (Whisper + YAMNet)
+
+What was built:
+- brain/hear.py: FasterWhisperSTT (faster-whisper small int8 on CPU), SileroVAD (silero-vad package) to gate speech, YamNetClassifier (MediaPipe AudioClassifier with yamnet.tflite), MicAudioSource (sounddevice), and a Hearing orchestrator returning HearingResult with transcripts, sound events, and a loud flag.
+- Loud sound and non-speech sound classes come from RMS/peak thresholds plus YAMNet category matching for door_knock, alarm, glass, dog_bark, siren (config sound_map).
+- Echo guard: set_muted, so T10 can mute hearing during playback. Optional wake_phrase filter is implemented, default null because push to talk was chosen.
+- Config: stt and audio sections expanded with language, beam size, VAD thresholds, YAMNet path, loud thresholds, sample rate, chunk size.
+- Models: YAMNet tflite (4.1 MB) in models/ (gitignored), faster-whisper small cached in the HF cache.
+- tests/test_hear.py.
+
+Test output:
+
+```
+tests/test_hear.py .........                                             [100%]
+9 passed in 14.06s
+```
+
+Full suite: 77 passed, 1 skipped in 19.05s.
+
+Measured on the laptop CPU:
+- faster-whisper small int8 transcribed the JFK sample correctly: "And so my fellow Americans, ask not what your country can do for you...".
+- Silero VAD found 4 speech segments in the same clip.
+- YAMNet on white noise returned Static, Noise, White noise.
+- A synthetic clap produced a loud_sound event; silence produced no transcripts and no events; mute blocked transcription.
+
+Known issues:
+- Microphone capture through sounddevice was not exercised in this session. Forced arrays were used for processing; live mic check happens at T16 integration.
+- Loudness uses simple RMS and peak thresholds, not perceived loudness.
+- Whisper language is set from config (en) with auto detect when empty.

@@ -128,13 +128,33 @@ class VisionConfig(BaseModel):
 
 
 class STTConfig(BaseModel):
-    """Speech to text settings."""
+    """Speech to text, VAD, and YAMNet settings."""
 
     model: str = "small"
     compute_type: str = "int8"
     device: str = "cpu"
     vad: str = "silero"
     mode: str = "push_to_talk"
+    language: str = "en"
+    beam_size: int = 1
+    vad_threshold: float = 0.5
+    min_speech_ms: int = 250
+    min_silence_ms: int = 300
+    max_utterance_s: float = 15.0
+    wake_phrase: str | None = None
+    yamnet_model: str = "models/yamnet.tflite"
+    yamnet_min_score: float = 0.1
+    loud_rms: float = 0.05
+    loud_peak: float = 0.6
+    sound_map: dict[str, list[str]] = Field(
+        default_factory=lambda: {
+            "door_knock": ["knock", "door"],
+            "alarm": ["alarm", "smoke detector", "beep"],
+            "glass": ["glass", "shatter"],
+            "dog_bark": ["dog", "bark", "howl"],
+            "siren": ["siren", "police car", "ambulance", "fire engine"],
+        }
+    )
 
 
 class TTSConfig(BaseModel):
@@ -147,10 +167,12 @@ class TTSConfig(BaseModel):
 
 
 class AudioConfig(BaseModel):
-    """Audio device selection."""
+    """Audio device selection and capture format."""
 
     input_device: str | int = "default"
     output_device: str | int = "default"
+    sample_rate: int = 16000
+    chunk_ms: int = 32
 
 
 class AgentConfig(BaseModel):
