@@ -265,3 +265,31 @@ Known issues:
 - Microphone capture through sounddevice was not exercised in this session. Forced arrays were used for processing; live mic check happens at T16 integration.
 - Loudness uses simple RMS and peak thresholds, not perceived loudness.
 - Whisper language is set from config (en) with auto detect when empty.
+
+## T10 Speak (Kokoro)
+
+What was built:
+- brain/speak.py: KokoroEngine over kokoro-onnx on CPU, SoundDevicePlayer, and a queue based Speaker implementing the TTS interface. speak() blocks until the sentence finishes or is interrupted. interrupt() stops the current audio and drops queued sentences. The speaker mutes Hearing for the whole synthesis plus playback window and unmutes after, which prevents the echo loop.
+- Config: tts model_path, voices_path, lang, and queue_max added.
+- Models: kokoro-v1.0.onnx (325 MB) and voices-v1.0.bin (28 MB) in models/ (gitignored).
+- tests/test_speak.py.
+
+Test output:
+
+```
+tests/test_speak.py .....                                             [100%]
+6 passed in 3.60s
+tts_audio_s 1.26 synth_s 1.98 rtf 1.57
+```
+
+Full suite: 83 passed, 1 skipped in 23.50s.
+
+Measured on the laptop CPU:
+- Real Kokoro af_heart synthesis produced 1.26 s of audio in 1.98 s, real time factor 1.57.
+- Echo guard verified with the real Hearing class: a transcript was blocked while the speaker was playing and returned after playback ended.
+- Queue and interrupt verified: three queued sentences, interrupt dropped the current and remaining items, the next sentence after interrupt played.
+
+Known issues:
+- Kokoro on CPU is slower than real time (RTF about 1.5), so the first spoken word lags about 2 s plus LLM time. This is tracked in T17.
+- Sounddevice playback was exercised through a fake player; live device playback is checked at T16.
+- espeak-ng is not on PATH. kokoro-onnx's bundled phonemizer produced correct audio without it.

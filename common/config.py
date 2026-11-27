@@ -164,6 +164,10 @@ class TTSConfig(BaseModel):
     voice: str = "af_heart"
     speed: float = 1.0
     sample_rate: int = 24000
+    model_path: str = "models/kokoro-v1.0.onnx"
+    voices_path: str = "models/voices-v1.0.bin"
+    lang: str = "en-us"
+    queue_max: int = 8
 
 
 class AudioConfig(BaseModel):

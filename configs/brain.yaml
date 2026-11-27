@@ -29,6 +29,10 @@ tts:
   voice: af_heart
   speed: 1.0
   sample_rate: 24000
+  model_path: models/kokoro-v1.0.onnx
+  voices_path: models/voices-v1.0.bin
+  lang: en-us
+  queue_max: 8
 audio:
   input_device: default
   output_device: default
