@@ -154,3 +154,30 @@ Known issues:
 - No liveness detection in v1 (R5). A printed photo or a phone screen showing the admin face will match and be treated as admin. This is convenience security, not strong authentication. Documented as a known spoofing weakness.
 - Fewer than 10 enrolment photos gives a warning; 10 to 20 is recommended.
 - Face models are not committed. Tests that need them skip when models/ is empty.
+
+## T6 Behaviour (pose)
+
+What was built:
+- perception/pose.py: MediaPipePoseEstimator using the MediaPipe Tasks PoseLandmarker (lite) on each person crop. Classifies standing, sitting, lying, and walking (walking uses measured centroid speed). Detects raised_hand and wave (wrist oscillation heuristic). Throttled per track at pose.max_hz with a result cache. YoloPoseEstimator fallback follows R2, and create_pose_estimator falls back automatically.
+- Pose thresholds are config driven in perception.yaml: sit_knee_angle, raise_margin, walk_speed, wave_min_oscillations, gesture_window_s, min_visibility, min_confidence.
+- Model: models/pose_landmarker_lite.task (5.8 MB, gitignored).
+- tests/test_pose.py: standing, walking, sitting, lying, raised hand, throttle cache, factory fallback, real model timing.
+
+Test output:
+
+```
+tests/test_pose.py ........                                              [100%]
+8 passed in 1.73s
+pose_ms [43.4, 24.7, 25.4]
+```
+
+Full suite: 50 passed, 1 skipped.
+
+Measured on the laptop CPU:
+- Real MediaPipe pose on a full-body sample: 25 to 43 ms per estimate after warmup (lite model).
+- Posture reported was never unknown on the sample.
+
+Known issues:
+- MediaPipe 1.2.3 ships the Tasks API only, no mediapipe.solutions. The Tasks PoseLandmarker with pose_landmarker_lite.task is used instead of the legacy solutions API.
+- Thumbs up is not implemented. Raised hand and wave are; wave uses a simple wrist direction change counter.
+- The lite model prints harmless LiteRT sparsity warnings on load.

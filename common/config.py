@@ -68,9 +68,20 @@ class FaceConfig(BaseModel):
 
 
 class PoseConfig(BaseModel):
-    """Pose throttling settings."""
+    """Pose backend, throttling, and classification thresholds."""
 
+    backend: str = "mediapipe"
     max_hz: float = 5.0
+    model_path: str = "models/pose_landmarker_lite.task"
+    yolo_weights: str = "yolo11n-pose.pt"
+    yolo_imgsz: int = 640
+    min_confidence: float = 0.4
+    min_visibility: float = 0.5
+    sit_knee_angle: float = 120.0
+    raise_margin: float = 0.05
+    walk_speed: float = 0.08
+    wave_min_oscillations: int = 2
+    gesture_window_s: float = 1.5
 
 
 class EventsConfig(BaseModel):

@@ -23,7 +23,18 @@ face:
   consecutive_matches: 3
   threshold: 0.363
 pose:
+  backend: mediapipe
   max_hz: 5
+  model_path: models/pose_landmarker_lite.task
+  yolo_weights: yolo11n-pose.pt
+  yolo_imgsz: 640
+  min_confidence: 0.4
+  min_visibility: 0.5
+  sit_knee_angle: 120.0
+  raise_margin: 0.05
+  walk_speed: 0.08
+  wave_min_oscillations: 2
+  gesture_window_s: 1.5
 zones: {}
 events:
   debounce_frames: 5
