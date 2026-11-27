@@ -77,3 +77,23 @@ Test output:
 Known issues:
 - torch and TensorRT report as absent until their tasks install or use them.
 - On Jetson, nvpmodel -q output will populate the power mode field automatically.
+
+## T3 Camera
+
+What was built:
+- perception/camera.py: ThreadedCamera implementing CameraSource for rtsp, mjpeg, file, and webcam. A background thread keeps only the latest frame (no queue), with capped exponential reconnect backoff, measured FPS, frame age, and a variance of Laplacian sharpness score that tags blurry frames.
+- camera.blur_threshold and camera.blur_downscale added to perception.yaml and CameraConfig.
+- tests/test_camera.py: file stream, sharpness separation, reconnect after failed open, memory stability, clean thread shutdown, optional webcam.
+
+Test output:
+
+```
+tests/test_camera.py .....s                                              [100%]
+5 passed, 1 skipped in 4.16s
+```
+
+Full suite: 26 passed, 1 skipped.
+
+Known issues:
+- No webcam is available in this session, so the webcam test skips. The file camera path is verified. Phone RTSP will be tested when the owner provides the URL.
+- opencv-python resolves to 5.1.0 here; the code uses stable VideoCapture APIs.

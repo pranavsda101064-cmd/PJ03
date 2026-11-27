@@ -5,6 +5,8 @@ camera:
   index: 0
   target_fps: 15
   reconnect_s: 2
+  blur_threshold: 60.0
+  blur_downscale: 320
 detector:
   weights: yolo11n.pt
   imgsz: 640

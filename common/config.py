@@ -36,6 +36,8 @@ class CameraConfig(BaseModel):
     index: int = 0
     target_fps: int = 15
     reconnect_s: float = 2.0
+    blur_threshold: float = 60.0
+    blur_downscale: int = 320
 
 
 class DetectorConfig(BaseModel):
