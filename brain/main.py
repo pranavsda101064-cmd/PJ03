@@ -1,0 +1,71 @@
+"""Run the brain node: API, hearing, speaking, memory, and the agent."""
+
+from __future__ import annotations
+
+import argparse
+
+import uvicorn
+
+from brain.admin_gate import AdminGate
+from brain.agent import Agent, PerceptionClient
+from brain.api import create_app
+from brain.hear import Hearing
+from brain.llm import ModelManager
+from brain.memory import FaissMemoryStore
+from brain.speak import Speaker
+from brain.vision_qa import VisionQA
+from common.config import load_brain, load_memory, load_network
+from common.logging_setup import configure_logging
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Start the brain node API."""
+    parser = argparse.ArgumentParser(description="PJ03 brain node")
+    parser.add_argument("--host", default=None)
+    parser.add_argument("--port", type=int, default=None)
+    parser.add_argument("--log-level", default="info")
+    args = parser.parse_args(argv)
+
+    configure_logging()
+    brain = load_brain()
+    memory_cfg = load_memory()
+    network = load_network()
+    host = args.host or network.brain.host
+    port = args.port or network.brain.port
+
+    manager = ModelManager(brain.llm)
+    perception = PerceptionClient(network)
+    vision = VisionQA(brain, network, manager=manager)
+    memory = FaissMemoryStore(memory_cfg)
+    hearing = Hearing(brain.stt, brain.audio)
+    speaker = Speaker(brain.tts, hearing=hearing)
+    gate = AdminGate(brain.admin, perception)
+    agent = Agent(
+        brain,
+        network=network,
+        manager=manager,
+        perception=perception,
+        vision=vision,
+        memory=memory,
+        speaker=speaker,
+        gate=gate,
+    )
+    app = create_app(
+        agent,
+        manager=manager,
+        perception=perception,
+        memory=memory,
+        hearing=hearing,
+        token=network.auth_token,
+    )
+    try:
+        uvicorn.run(app, host=host, port=port, log_level=args.log_level)
+    finally:
+        speaker.close()
+        manager.close()
+        memory.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

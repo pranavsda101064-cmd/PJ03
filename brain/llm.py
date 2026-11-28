@@ -100,7 +100,7 @@ class OllamaBackend(LLMBackend):
     def available(self) -> bool:
         """Whether the Ollama server answers."""
         try:
-            return self._client.get("/api/tags").status_code == 200
+            return self._client.get("/api/tags", timeout=1.0).status_code == 200
         except Exception:
             return False
 

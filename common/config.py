@@ -255,6 +255,39 @@ class MemoryConfig(BaseModel):
     retention: RetentionConfig
 
 
+class ServiceConfig(BaseModel):
+    """One supervised service command and health URL."""
+
+    name: str
+    command: list[str]
+    health_url: str | None = None
+
+
+class HealthConfig(BaseModel):
+    """Health check cadence and thresholds."""
+
+    interval_s: float = 3.0
+    timeout_s: float = 2.0
+    unhealthy_threshold: int = 3
+
+
+class RestartConfig(BaseModel):
+    """Restart backoff and startup grace settings."""
+
+    backoff_s: float = 1.0
+    max_backoff_s: float = 15.0
+    startup_grace_s: float = 30.0
+
+
+class OrchestratorConfig(BaseModel):
+    """Role to service mapping and supervision policy."""
+
+    roles: dict[str, list[ServiceConfig]]
+    health: HealthConfig = Field(default_factory=HealthConfig)
+    restart: RestartConfig = Field(default_factory=RestartConfig)
+    shutdown_timeout_s: float = 5.0
+
+
 def load_yaml(path: str | Path) -> dict[str, Any]:
     """Load a YAML file and require a mapping at the root."""
     with Path(path).open("r", encoding="utf-8") as fh:
@@ -282,3 +315,8 @@ def load_brain(path: str | Path | None = None) -> BrainConfig:
 def load_memory(path: str | Path | None = None) -> MemoryConfig:
     """Load and validate memory.yaml."""
     return MemoryConfig.model_validate(load_yaml(path or CONFIG_DIR / "memory.yaml"))
+
+
+def load_orchestrator(path: str | Path | None = None) -> OrchestratorConfig:
+    """Load and validate orchestrator.yaml."""
+    return OrchestratorConfig.model_validate(load_yaml(path or CONFIG_DIR / "orchestrator.yaml"))

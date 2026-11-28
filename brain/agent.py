@@ -130,9 +130,9 @@ class PerceptionClient:
             headers=self._headers,
         )
 
-    def state(self) -> dict[str, Any]:
+    def state(self, timeout: float | None = None) -> dict[str, Any]:
         """Return the raw perception state."""
-        response = self._client.get("/state", headers=self._headers)
+        response = self._client.get("/state", headers=self._headers, timeout=timeout)
         response.raise_for_status()
         return response.json()
 

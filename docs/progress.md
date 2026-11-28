@@ -441,3 +441,34 @@ Known issues:
 - State exposes aggregate admin_present, not per-track admin. The gate therefore requires admin_present plus a live person track, not a specific track identity.
 - No liveness detection (R5). A photo of the admin can still satisfy the gate.
 - Sensitive tool names for evidence and config are prepared but those tools do not exist yet.
+
+## T16 Orchestrate (run and recover)
+
+What was built:
+- orchestrator/run.py: Supervisor with ServiceSpec and ServiceState. Starts services with the current Python interpreter, health checks each URL with the bearer token, detects crashes, restarts with capped exponential backoff, restarts on repeated health failure, applies a startup grace window, and shuts down children with terminate then kill fallback. CLI: python -m orchestrator.run --role perception|brain|all.
+- configs/orchestrator.yaml and typed config models: roles map, health interval and timeout, unhealthy threshold, restart backoff and max, startup_grace_s, shutdown_timeout_s.
+- brain/api.py: brain node API with GET /health, POST /chat, POST /listen, bearer auth. Health checks Ollama and the Jetson with short timeouts, so it stays responsive when the Jetson is unreachable and reports no_eyes.
+- brain/main.py: wires ModelManager, PerceptionClient, VisionQA, FaissMemoryStore, Hearing, Speaker, AdminGate, and Agent, then serves the API.
+- Tests: test_orchestrator.py (helper HTTP child killed and restarted, health loss restart, startup grace, backoff cap, shutdown) and test_brain_api.py.
+
+Test output:
+
+```
+tests/test_orchestrator.py .......                                       [100%]
+7 passed in 4.40s
+tests/test_brain_api.py .....                                            [100%]
+5 passed
+```
+
+Full suite: 148 passed, 1 skipped in 95.11s.
+
+Real orchestrator smoke (python -m orchestrator.run --role brain):
+- Brain health came up: {"status":"ok","ollama":true,"jetson":false,"no_eyes":true,"memory_count":0}.
+- Killed the brain child process; the supervisor restarted it automatically and health returned with a new child pid.
+- The startup grace fix was required: without it, brain startup (BGE load) tripped the unhealthy threshold and caused a restart loop.
+- No leftover listeners on 8001 or 8002 after cleanup.
+
+Known issues:
+- The real --role all run with the phone RTSP feed was not exercised because no stream URL is available yet. The supervisor's kill and health-loss recovery are covered by the helper service tests and the real brain role smoke.
+- Network pull and restore is modeled as health-check failure and automatic restart.
+- On Windows, force-killing the orchestrator does not run graceful shutdown; the normal Ctrl+C path terminates children first.
