@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from common.config import (
     CONFIG_DIR,
+    load_airllm,
     load_brain,
     load_memory,
     load_network,
@@ -52,3 +53,10 @@ def test_memory_config():
     assert cfg.embed.dim == 384
     assert cfg.index.type == "flat_ip"
     assert cfg.sqlite.path.endswith(".sqlite")
+
+
+def test_airllm_config():
+    cfg = load_airllm()
+    assert cfg.port == 8010
+    assert cfg.model == "Qwen/Qwen3-VL-8B-Instruct"
+    assert cfg.unload_after is True

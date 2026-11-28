@@ -260,6 +260,25 @@ class MemoryConfig(BaseModel):
     retention: RetentionConfig
 
 
+class AirLLMConfig(BaseModel):
+    """AirLLM deep vision service configuration."""
+
+    host: str = "127.0.0.1"
+    port: int = 8010
+    ollama_host: str = "http://127.0.0.1:11434"
+    model: str = "Qwen/Qwen3-VL-8B-Instruct"
+    model_path: str = "D:/HuggingFace/Qwen3-VL-8B-Instruct"
+    shards_path: str = "D:/airllm-shards/qwen3-vl-8b"
+    compression: Literal["4bit", "8bit"] | None = None
+    max_seq_len: int = 4096
+    max_new_tokens: int = 64
+    max_image_side: int = 512
+    clean_memory_per_layer: bool = False
+    unload_ollama: bool = True
+    unload_after: bool = True
+    timeout_s: float = 900.0
+
+
 class ServiceConfig(BaseModel):
     """One supervised service command and health URL."""
 
@@ -320,6 +339,11 @@ def load_brain(path: str | Path | None = None) -> BrainConfig:
 def load_memory(path: str | Path | None = None) -> MemoryConfig:
     """Load and validate memory.yaml."""
     return MemoryConfig.model_validate(load_yaml(path or CONFIG_DIR / "memory.yaml"))
+
+
+def load_airllm(path: str | Path | None = None) -> AirLLMConfig:
+    """Load and validate airllm.yaml."""
+    return AirLLMConfig.model_validate(load_yaml(path or CONFIG_DIR / "airllm.yaml"))
 
 
 def load_orchestrator(path: str | Path | None = None) -> OrchestratorConfig:

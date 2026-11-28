@@ -67,6 +67,20 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pytest
 ```
 
+## Deep vision (AirLLM Qwen3-VL 8B)
+
+AirLLM can stream Qwen3-VL-8B layer by layer on the 4 GB card. It is slower than the fast vision path, so it is a per-question Deep mode.
+
+Setup:
+```
+# weights are about 17.5 GB
+huggingface-cli download Qwen/Qwen3-VL-8B-Instruct --local-dir D:\HuggingFace\Qwen3-VL-8B-Instruct
+```
+
+Config is in configs/airllm.yaml: model path, layer shard path on D:, image size, token limits, and timeout. The laptop orchestrator starts the AirLLM service on 127.0.0.1:8010. In Chat, tick Deep before sending. The answer shows load time, generation time, and peak VRAM.
+
+The current download on this laptop is incomplete (8.79 GB of about 17.5 GB) because the local connection is about 1 MB/s and the CDN stalls. Until the safetensors files are complete, Deep returns a clear "weights incomplete" error. Normal chat and the fast vision path keep working. AirLLM is disk-bound: expect seconds per token even after the download finishes.
+
 ## Notes
 
 - No camera is detected by Windows on this laptop. Perception uses `data/evidence/laptop_camera.mp4` as an interim source. When a webcam is available, set `camera.type: webcam` and `camera.index: 0` in configs/perception.yaml.

@@ -1,0 +1,14 @@
+host: 127.0.0.1
+port: 8010
+ollama_host: "http://127.0.0.1:11434"
+model: "Qwen/Qwen3-VL-8B-Instruct"
+model_path: "D:/HuggingFace/Qwen3-VL-8B-Instruct"
+shards_path: "D:/airllm-shards/qwen3-vl-8b"
+compression: null
+max_seq_len: 4096
+max_new_tokens: 64
+max_image_side: 512
+clean_memory_per_layer: false
+unload_ollama: true
+unload_after: true
+timeout_s: 900.0

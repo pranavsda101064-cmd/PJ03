@@ -638,6 +638,31 @@ Remaining:
 - Moondream is weak at some attribute questions such as exact color. The fallback is honest but not a precise color answer.
 - Microphone and webcam hardware issues are unchanged.
 
+## AirLLM deep vision (Qwen3-VL 8B)
+
+Goal: run a stronger vision model in AirLLM on the 4 GB laptop.
+
+What was built:
+- brain/airllm_qwen3vl.py: custom AirLLM streaming subclass for Qwen3VLForConditionalGeneration. AirLLM has no Qwen3-VL class, so it points the streamer at model.language_model.layers, streams the decoder, and keeps model.visual resident.
+- brain/airllm_service.py: local FastAPI service on 127.0.0.1:8010. Lazy model load, Ollama unload before deep generation, image resize, VRAM sampling, model unload after each answer, and a clear error when weights are incomplete.
+- configs/airllm.yaml and typed AirLLMConfig. Model path and layer shards live on D:.
+- dashboard/server.py POST /api/deep and a Deep checkbox in Chat. It sends the current snapshot to AirLLM and returns text with load, generation, and peak VRAM numbers.
+- orchestrator role laptop now starts perception, brain, dashboard, and the AirLLM service.
+- scripts/airllm_poc.py for direct AirLLM measurements.
+- tests/test_airllm_service.py and config and orchestrator updates. Targeted tests: 33 passed.
+
+Research and support findings:
+- AirLLM 4.0.1 imports on the existing Transformers 5.24.1 and PyTorch 2.6 CUDA environment.
+- Qwen3-VL-8B module layout confirmed: model.language_model.layers, model.language_model.norm, model.visual, lm_head.
+- AirLLM's generic path cannot handle this layout, so the custom subclass is required. Qwen3.8-27B is the only VL model with explicit upstream AirLLM support.
+- The model download is blocked by the local network: about 1 MB/s, repeated CDN read timeouts, and Xet and plain HTTP both stall. 8.79 GB of about 17.5 GB arrived. The remaining safetensors shards are incomplete.
+- PoC and VRAM/latency measurements are therefore pending. Deep mode returns 503 with the missing shard names until the download completes.
+
+Remaining:
+- Finish the Qwen3-VL-8B download on a faster connection or with a Hugging Face token, then run scripts/airllm_poc.py and measure VRAM and speed.
+- If AirLLM is too slow on Windows, the fallback is AirLLM Qwen3.8-27B (explicit support) or Ollama qwen3-vl:8b with CPU offload.
+- The current Deep button is intentionally visible but not functional until weights are complete.
+
 ## Media ingest and chat
 
 What was added:

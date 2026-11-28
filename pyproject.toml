@@ -33,6 +33,8 @@ brain = [
     "sentence-transformers>=3.0",
     "faiss-cpu>=1.8",
     "httpx>=0.27",
+    "airllm>=4.0",
+    "pillow>=10.0",
 ]
 api = [
     "fastapi>=0.110",
@@ -73,6 +75,8 @@ all = [
     "pytest-timeout>=2",
     "streamlit>=1.37",
     "python-multipart>=0.0.9",
+    "airllm>=4.0",
+    "pillow>=10.0",
 ]
 
 [tool.setuptools.packages.find]

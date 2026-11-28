@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import shutil
 import subprocess
@@ -16,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from common.config import load_network
+from common.config import load_airllm, load_network
 from dashboard.media import IMAGE_SUFFIXES, image_to_video, save_upload
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,10 +26,12 @@ VIDEO_SUFFIXES = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
 MAX_UPLOAD_BYTES = 512 * 1024 * 1024
 
 network = load_network()
+airllm_cfg = load_airllm()
 HEADERS = {"Authorization": f"Bearer {network.auth_token}"}
 PERCEPTION = network.jetson_url.rstrip("/")
 BRAIN_HOST = "127.0.0.1" if network.brain.host in {"0.0.0.0", ""} else network.brain.host
 BRAIN = f"http://{BRAIN_HOST}:{network.brain.port}"
+AIRLLM = f"http://{airllm_cfg.host}:{airllm_cfg.port}"
 
 app = FastAPI(title="PJ03 Dashboard")
 app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
@@ -37,6 +40,10 @@ app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 class ChatBody(BaseModel):
     text: str
     speak: bool = False
+
+
+class DeepBody(BaseModel):
+    question: str
 
 
 class SourceBody(BaseModel):
@@ -241,6 +248,27 @@ def chat(body: ChatBody) -> JSONResponse:
                 json={"text": body.text, "speak": body.speak},
             )
             return JSONResponse(response.json(), status_code=response.status_code)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=502)
+
+
+@app.post("/api/deep")
+def deep(body: DeepBody) -> JSONResponse:
+    """Run one deep AirLLM vision question on the current snapshot."""
+    if not body.question.strip():
+        raise HTTPException(status_code=400, detail="question is required")
+    try:
+        with httpx.Client(timeout=15.0) as client:
+            snapshot = client.get(PERCEPTION + "/snapshot", headers=HEADERS)
+        if snapshot.status_code != 200:
+            return JSONResponse({"error": "no snapshot available"}, status_code=503)
+        payload = {
+            "question": body.question,
+            "image_base64": base64.b64encode(snapshot.content).decode("ascii"),
+        }
+        with httpx.Client(timeout=airllm_cfg.timeout_s) as client:
+            response = client.post(AIRLLM + "/analyze", json=payload)
+        return JSONResponse(response.json(), status_code=response.status_code)
     except Exception as exc:
         return JSONResponse({"error": str(exc)}, status_code=502)
 

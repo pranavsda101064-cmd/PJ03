@@ -225,14 +225,20 @@ async function sendChat(text) {
   const pending = appendMessage("assistant", "Thinking...");
   pending.classList.add("pending");
   $("send").disabled = true;
-  setStatus("chat-status", "PJ03 is working...");
+  const deep = $("deep").checked;
+  setStatus("chat-status", deep ? "Deep AirLLM analysis can take minutes..." : "PJ03 is working...");
   try {
-    const data = await api("/api/chat", {
-      method: "POST",
-      body: JSON.stringify({ text, speak: $("speak").checked }),
-    });
+    const endpoint = deep ? "/api/deep" : "/api/chat";
+    const body = deep ? { question: text } : { text, speak: $("speak").checked };
+    const data = await api(endpoint, { method: "POST", body: JSON.stringify(body) });
     pending.remove();
-    appendMessage("assistant", data.reply || "(no reply)", data.tools || []);
+    if (deep) {
+      const details = "deep " + (data.generate_seconds ?? "?") + " s, load " +
+        (data.load_seconds ?? "?") + " s, peak VRAM " + (data.peak_vram_mb ?? "?") + " MB";
+      appendMessage("assistant", (data.text || "(no reply)") + "\n\n" + details, ["deep vision"]);
+    } else {
+      appendMessage("assistant", data.reply || "(no reply)", data.tools || []);
+    }
   } catch (error) {
     pending.remove();
     appendMessage("assistant", "Error: " + error.message);
