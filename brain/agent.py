@@ -249,6 +249,13 @@ class Agent:
         "in the view",
         "look like",
         "look at",
+        "what color",
+        "what does it look like",
+        "describe it",
+        "what is that",
+        "what is this",
+        "is there a",
+        "is there an",
     )
 
     @classmethod

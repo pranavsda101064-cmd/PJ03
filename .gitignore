@@ -9,6 +9,7 @@ __pycache__/
 data/admin_faces/
 data/evidence/
 data/db/
+data/uploads/
 models/
 *.engine
 *.pt

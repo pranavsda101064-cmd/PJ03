@@ -75,6 +75,13 @@ class EventEngine:
         """Replace the runtime zones."""
         self._zones = dict(zones)
 
+    def reset(self) -> None:
+        """Clear per track state, used when the camera source changes."""
+        self._tracks.clear()
+        self._pending.clear()
+        self._zone_pending.clear()
+        self._buffer.clear()
+
     @property
     def zones(self) -> dict[str, Polygon]:
         """Current zones."""

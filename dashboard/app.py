@@ -13,12 +13,15 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import cv2
 import httpx
+import numpy as np
 import streamlit as st
 
 from common.config import load_network
 
 BENCHMARKS = ROOT / "docs" / "benchmarks.json"
+UPLOADS = ROOT / "data" / "uploads"
 
 
 def local_time(ts: float | None) -> str:
@@ -99,6 +102,112 @@ def search_memory(
     if error or data is None:
         return [], error
     return list(data.get("hits", [])), None
+
+
+def _fourcc(code: str) -> int:
+    if hasattr(cv2, "VideoWriter_fourcc"):
+        return cv2.VideoWriter_fourcc(*code)
+    return cv2.VideoWriter.fourcc(*code)
+
+
+def save_upload(name: str, data: bytes, directory: str | Path = UPLOADS) -> Path:
+    """Save uploaded bytes under a safe unique name."""
+    target_dir = Path(directory)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    safe = Path(name).name or "upload"
+    path = target_dir / f"{int(time.time() * 1000)}_{safe}"
+    path.write_bytes(data)
+    return path
+
+
+def image_to_video(path: str | Path, seconds: int = 20, fps: int = 15, max_side: int = 1280) -> Path:
+    """Turn a still image into a short looping video the camera can read."""
+    source = Path(path)
+    image = cv2.imread(str(source))
+    if image is None:
+        raise ValueError("cannot read uploaded image")
+    if image.ndim == 2:
+        image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+    elif image.shape[2] == 4:
+        image = cv2.cvtColor(image, cv2.COLOR_BGRA2BGR)
+    height, width = image.shape[:2]
+    longest = max(height, width)
+    if longest > max_side:
+        scale = max_side / longest
+        image = cv2.resize(image, (max(1, int(width * scale)), max(1, int(height * scale))))
+    output = source.with_suffix(".mp4")
+    writer = cv2.VideoWriter(str(output), _fourcc("mp4v"), float(fps), (image.shape[1], image.shape[0]))
+    if not writer.isOpened():
+        raise ValueError("cannot create video from image")
+    for _ in range(max(1, int(seconds * fps))):
+        writer.write(image)
+    writer.release()
+    return output
+
+
+def prepare_media(name: str, data: bytes, directory: str | Path = UPLOADS) -> Path:
+    """Save an upload and convert images to a short video."""
+    path = save_upload(name, data, directory)
+    if path.suffix.lower() in {".jpg", ".jpeg", ".png", ".bmp", ".webp"}:
+        return image_to_video(path)
+    return path
+
+
+def get_source(
+    perception_url: str,
+    token: str | None,
+    client: httpx.Client | None = None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Read the current camera source."""
+    data, error = fetch_json(f"{perception_url.rstrip('/')}/source", token, client=client)
+    if error or data is None:
+        return None, error
+    return data.get("source"), None
+
+
+def set_source(
+    perception_url: str,
+    token: str | None,
+    payload: dict[str, Any],
+    client: httpx.Client | None = None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Switch the camera source."""
+    owns = client is None
+    client = client if client is not None else httpx.Client(timeout=30.0)
+    try:
+        response = client.post(f"{perception_url.rstrip('/')}/source", headers=_headers(token), json=payload)
+        response.raise_for_status()
+        return response.json().get("source"), None
+    except Exception as exc:
+        return None, str(exc)
+    finally:
+        if owns:
+            client.close()
+
+
+def post_chat(
+    brain_url: str,
+    token: str | None,
+    text: str,
+    speak: bool = False,
+    client: httpx.Client | None = None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Send one chat turn to the brain."""
+    owns = client is None
+    client = client if client is not None else httpx.Client(timeout=180.0)
+    try:
+        response = client.post(
+            f"{brain_url.rstrip('/')}/chat",
+            headers=_headers(token),
+            json={"text": text, "speak": speak},
+        )
+        response.raise_for_status()
+        return response.json(), None
+    except Exception as exc:
+        return None, str(exc)
+    finally:
+        if owns:
+            client.close()
 
 
 def format_event_rows(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -199,6 +308,13 @@ def live_panel(perception_url: str, token: str, annotated: bool) -> None:
     with left:
         if image:
             st.image(image, caption="Live view", width="stretch")
+            st.download_button(
+                "Download annotated frame",
+                image,
+                file_name="annotated.jpg",
+                mime="image/jpeg",
+                key="download_annotated",
+            )
         elif error:
             st.info("No snapshot. Perception may be offline.")
         else:
@@ -281,6 +397,107 @@ def memory_panel(brain_url: str, token: str) -> None:
             )
 
 
+def source_panel(perception_url: str, token: str) -> None:
+    """Upload media or connect a live feed."""
+    current, error = get_source(perception_url, token)
+    st.subheader("Current source")
+    if current:
+        st.json(current)
+    elif error:
+        st.warning(f"Source unavailable: {error}")
+
+    uploaded = st.file_uploader(
+        "Upload an image or video",
+        type=["jpg", "jpeg", "png", "bmp", "webp", "mp4", "avi", "mov", "mkv"],
+    )
+    if uploaded is not None and st.button("Use uploaded media"):
+        try:
+            path = prepare_media(uploaded.name, uploaded.getvalue())
+        except Exception as exc:
+            st.error(f"Could not prepare media: {exc}")
+        else:
+            source, switch_error = set_source(
+                perception_url,
+                token,
+                {"type": "file", "path": str(path), "target_fps": 15},
+            )
+            if switch_error:
+                st.error(f"Source switch failed: {switch_error}")
+            else:
+                st.success(f"Now using {path.name}")
+                st.json(source)
+
+    st.subheader("Live feed")
+    stream_url = st.text_input("RTSP or MJPEG URL", key="live_feed_url")
+    if st.button("Connect live feed") and stream_url.strip():
+        stream_type = "rtsp" if stream_url.strip().lower().startswith("rtsp://") else "mjpeg"
+        source, switch_error = set_source(
+            perception_url,
+            token,
+            {"type": stream_type, "url": stream_url.strip()},
+        )
+        if switch_error:
+            st.error(f"Source switch failed: {switch_error}")
+        else:
+            st.success(f"Connected {stream_type} feed")
+            st.json(source)
+
+    st.subheader("Presets")
+    columns = st.columns(2)
+    with columns[0]:
+        if st.button("Use laptop sample"):
+            sample = ROOT / "data" / "evidence" / "laptop_camera.mp4"
+            if not sample.is_file():
+                st.warning("Run python scripts/make_sample_video.py first.")
+            else:
+                source, switch_error = set_source(
+                    perception_url, token, {"type": "file", "path": str(sample), "target_fps": 15}
+                )
+                if switch_error:
+                    st.error(f"Source switch failed: {switch_error}")
+                else:
+                    st.success("Using the laptop sample clip")
+                    st.json(source)
+    with columns[1]:
+        if st.button("Use webcam"):
+            source, switch_error = set_source(perception_url, token, {"type": "webcam", "index": 0})
+            if switch_error:
+                st.error(f"Source switch failed: {switch_error}")
+            else:
+                st.success("Switched to webcam 0")
+                st.json(source)
+
+
+def chat_panel(brain_url: str, token: str, speak_replies: bool) -> None:
+    """Chat with the assistant about the current media and follow up."""
+    st.subheader("Chat")
+    st.caption("Ask about the current view, events, or memory. Follow up questions keep context.")
+    if "chat_history" not in st.session_state:
+        st.session_state.chat_history = []
+    for message in st.session_state.chat_history:
+        with st.chat_message(message["role"]):
+            st.markdown(message.get("content", ""))
+            tools = message.get("tools") or []
+            if tools:
+                st.caption("tools: " + ", ".join(tools))
+    prompt = st.chat_input("Ask PJ03 something")
+    if prompt:
+        st.session_state.chat_history.append({"role": "user", "content": prompt})
+        with st.chat_message("user"):
+            st.markdown(prompt)
+        reply, error = post_chat(brain_url, token, prompt, speak_replies)
+        if error:
+            st.error(f"Chat failed: {error}")
+            return
+        text = reply.get("reply", "")
+        tools = reply.get("tools", [])
+        st.session_state.chat_history.append({"role": "assistant", "content": text, "tools": tools})
+        with st.chat_message("assistant"):
+            st.markdown(text)
+            if tools:
+                st.caption("tools: " + ", ".join(tools))
+
+
 def benchmarks_panel() -> None:
     """Show the latest measured benchmark numbers."""
     data = load_benchmarks()
@@ -341,6 +558,7 @@ def main() -> None:
         brain_url = st.text_input("Brain URL", value=f"http://127.0.0.1:{network.brain.port}")
         token = st.text_input("Auth token", value=network.auth_token, type="password")
         annotated = st.toggle("Annotated view", value=True)
+        speak_replies = st.toggle("Speak chat replies", value=False)
         auto = st.toggle("Auto refresh", value=False)
         refresh = st.slider("Refresh seconds", 1, 10, 2, disabled=not auto)
         if st.button("Refresh now"):
@@ -348,12 +566,18 @@ def main() -> None:
 
     st.title("PJ03 local assistant")
     health_header(perception_url, brain_url, token)
-    live_tab, events_tab, memory_tab, bench_tab = st.tabs(["Live", "Events", "Memory", "Benchmarks"])
+    live_tab, chat_tab, source_tab, events_tab, memory_tab, bench_tab = st.tabs(
+        ["Live", "Chat", "Source", "Events", "Memory", "Benchmarks"]
+    )
     with live_tab:
         if auto and hasattr(st, "fragment"):
             st.fragment(run_every=refresh)(live_panel)(perception_url, token, annotated)
         else:
             live_panel(perception_url, token, annotated)
+    with chat_tab:
+        chat_panel(brain_url, token, speak_replies)
+    with source_tab:
+        source_panel(perception_url, token)
     with events_tab:
         events_panel(perception_url, token)
     with memory_tab:

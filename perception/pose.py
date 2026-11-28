@@ -145,6 +145,12 @@ class _PoseBase(PoseEstimator):
     def _period(self) -> float:
         return 1.0 / max(self.cfg.max_hz, 0.1)
 
+    def reset(self) -> None:
+        """Clear per track caches, used when the camera source changes."""
+        self._cache.clear()
+        self._previous.clear()
+        self._wrists.clear()
+
     def _speed(self, track_id: int, center: tuple[float, float], now: float) -> float:
         previous = self._previous.get(track_id)
         self._previous[track_id] = (center[0], center[1], now)

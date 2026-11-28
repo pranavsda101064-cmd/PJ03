@@ -39,7 +39,7 @@ def test_perception_config():
 def test_brain_config():
     cfg = load_brain()
     assert cfg.llm.backend == "ollama"
-    assert cfg.llm.keep_alive == 0
+    assert cfg.llm.keep_alive == 60
     assert cfg.tts.voice == "af_heart"
     assert cfg.stt.mode == "push_to_talk"
     assert cfg.audio.input_gain == 10.0

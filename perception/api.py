@@ -4,12 +4,23 @@ from __future__ import annotations
 
 import asyncio
 import secrets
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
+from pydantic import BaseModel
 
 from common.schemas import Event, State
+
+
+class SourceRequest(BaseModel):
+    """Request to switch the camera source at runtime."""
+
+    type: Literal["file", "rtsp", "mjpeg", "webcam"]
+    path: str | None = None
+    url: str | None = None
+    index: int | None = None
+    target_fps: int | None = None
 
 
 def create_app(pipeline: Any, auth_token: str) -> FastAPI:
@@ -52,6 +63,19 @@ def create_app(pipeline: Any, auth_token: str) -> FastAPI:
     @app.get("/zones")
     def get_zones(_: None = Depends(require_token)) -> dict[str, Any]:
         return {"zones": pipeline.get_zones()}
+
+    @app.get("/source")
+    def get_source(_: None = Depends(require_token)) -> dict[str, Any]:
+        return {"source": pipeline.get_source()}
+
+    @app.post("/source")
+    def set_source(body: SourceRequest, _: None = Depends(require_token)) -> dict[str, Any]:
+        try:
+            return {"source": pipeline.set_source(body.model_dump(exclude_none=True))}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"source switch failed: {exc}") from exc
 
     @app.get("/evidence/{name}")
     def evidence(name: str, _: None = Depends(require_token)) -> Response:

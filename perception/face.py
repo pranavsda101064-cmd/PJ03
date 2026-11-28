@@ -69,6 +69,12 @@ class AdminFaceMatcher(FaceMatcher):
         """Whether any admin embeddings are loaded."""
         return self._embeddings is not None and len(self._embeddings) > 0
 
+    def reset(self) -> None:
+        """Clear per track caches, used when the camera source changes."""
+        self._cache.clear()
+        self._consecutive.clear()
+        self._frame_index = 0
+
     def set_enrollments(self, embeddings: np.ndarray, mean: np.ndarray | None = None) -> None:
         """Replace the admin embeddings in memory."""
         stacked = np.asarray(embeddings, dtype=np.float32)

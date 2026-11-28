@@ -31,6 +31,7 @@ class FakePipeline:
         self.events = [EVENT]
         self.zones = {"door": DOOR}
         self.evidence = None
+        self.source = {"type": "file", "file": "sample.mp4"}
         self._jpeg = cv2.imencode(".jpg", np.zeros((8, 8, 3), dtype=np.uint8))[1].tobytes()
 
     def health(self):
@@ -56,6 +57,13 @@ class FakePipeline:
         if self.evidence is not None and name == "ev.jpg":
             return self.evidence
         return None
+
+    def get_source(self):
+        return dict(self.source)
+
+    def set_source(self, source):
+        self.source = {**self.source, **source}
+        return dict(self.source)
 
 
 def make_client():
@@ -136,3 +144,19 @@ def test_evidence_endpoint(tmp_path):
     assert response.status_code == 200
     assert response.content[:2] == b"\xff\xd8"
     assert client.get("/evidence/missing.jpg", headers=headers).status_code == 404
+
+
+def test_source_get_and_post():
+    client, headers = make_client()
+    current = client.get("/source", headers=headers)
+    assert current.status_code == 200
+    assert current.json()["source"]["type"] == "file"
+    changed = client.post(
+        "/source",
+        json={"type": "rtsp", "url": "rtsp://127.0.0.1:8554/live"},
+        headers=headers,
+    )
+    assert changed.status_code == 200
+    assert changed.json()["source"]["type"] == "rtsp"
+    invalid = client.post("/source", json={"type": "bogus"}, headers=headers)
+    assert invalid.status_code == 422

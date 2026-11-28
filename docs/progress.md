@@ -613,3 +613,21 @@ Results:
 Remaining for laptop-only:
 - No camera device exists on this laptop. A USB webcam or an enabled built-in camera is needed for live vision. The interim source is a local clip.
 - Microphone still captures near silence on default, ASUS, and Realtek WASAPI endpoints. Check the hardware mute key and Windows input level, then rerun scripts/audio_check.py and scripts/talk.py.
+
+## Media ingest and chat
+
+What was added:
+- perception API GET /source and POST /source switch between file, RTSP, MJPEG, and webcam at runtime. Switching stops and restarts the pipeline, resets tracker, face, pose, and event state, and clears the latest frames.
+- Dashboard Source tab: upload an image or video, connect an RTSP or MJPEG URL, use the laptop sample, or use webcam 0. Uploaded images are converted to a looping mp4. Uploads go to data/uploads.
+- Dashboard Chat tab: chat with the assistant about the current media, with follow-up questions. The Speak chat replies toggle enables voice. Chat history is kept in the page and in the brain agent history.
+- Live tab downloads the current annotated frame.
+- Agent vision cues expanded so follow-up questions like "what color is it" force ask_about_view.
+- Laptop keep_alive raised to 60 so follow-up vision questions reuse a warm model.
+- Full suite: 175 passed, 2 skipped after ingest tests.
+
+Verified live:
+- Switched from the sample clip to an uploaded image (converted to mp4), annotated snapshot 70 KB.
+- "What is in the image?" used ask_about_view and returned a correct Messi description.
+- Follow-up "What color is his shirt?" used ask_about_view and answered red, blue, and yellow.
+- Switched to the bus video, 3 tracks at 8 FPS, then restored the sample clip.
+- Source switch and restore both returned the new source settings without errors.

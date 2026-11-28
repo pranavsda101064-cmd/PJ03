@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 
 import numpy as np
+import pytest
 
 from common.config import load_perception
 from common.schemas import FaceResult, PoseResult, Track
@@ -121,3 +122,29 @@ def test_evidence_file_is_sandboxed(tmp_path):
     assert pipeline.evidence_file("../ev.jpg") is None
     assert pipeline.evidence_file("ev.txt") is None
     assert pipeline.evidence_file("missing.jpg") is None
+
+
+def test_set_source_switches_camera(tmp_path, monkeypatch):
+    pipeline, frame = build(tmp_path)
+    new_camera = FakeCamera(frame)
+    new_tracker = FakeTracker([Track(track_id=9, label="person", conf=0.9, box=[45.0, 45.0, 55.0, 55.0])])
+    monkeypatch.setattr("perception.pipeline.create_camera", lambda cfg: new_camera)
+    monkeypatch.setattr("perception.pipeline.create_tracker", lambda cfg, detector: new_tracker)
+    video = tmp_path / "sample.mp4"
+    video.write_bytes(b"not a real video")
+    try:
+        source = pipeline.set_source({"type": "file", "path": str(video), "target_fps": 10})
+        assert source["type"] == "file"
+        assert pipeline.camera is new_camera
+        assert pipeline.get_source()["file"] == str(video)
+    finally:
+        pipeline.stop()
+
+
+def test_set_source_rejects_missing_file(tmp_path):
+    pipeline, _ = build(tmp_path)
+    try:
+        with pytest.raises(ValueError):
+            pipeline.set_source({"type": "file", "path": str(tmp_path / "missing.mp4")})
+    finally:
+        pipeline.stop()

@@ -13,6 +13,15 @@ Local multimodal edge assistant. Fully offline. See AGENTS.md for the build blue
 - `tests/` pytest suite
 - `docs/` progress and benchmark reports
 
+## Upload media or connect a feed
+
+In the dashboard Source tab you can:
+- Upload an image or video. Images are converted to a looping clip. The system annotates it live.
+- Connect an RTSP or MJPEG live feed by URL.
+- Switch back to the laptop sample clip, or use webcam 0 if a camera exists.
+
+Uploads are stored under data/uploads. The Live tab shows the annotated view and can download the annotated frame. The Chat tab lets you ask about the current media and follow up; turn on "Speak chat replies" for spoken answers. The brain keeps chat history, so follow-up questions work.
+
 ## Development
 
 ```

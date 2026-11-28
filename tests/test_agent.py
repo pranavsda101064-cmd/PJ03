@@ -155,6 +155,15 @@ def test_vision_intent_forces_ask_about_view():
     assert "cup" in reply.text.lower()
 
 
+def test_vision_followup_forces_ask_about_view():
+    manager = ScriptedManager([LLMReply(text="I do not know."), LLMReply(text="It is red.")])
+    agent, _, vision, _, _ = make_agent(manager)
+    reply = agent.handle("What color is it?", speak=False)
+    assert reply.tools == ["ask_about_view"]
+    assert vision.questions == ["What color is it?"]
+    assert "red" in reply.text.lower()
+
+
 @pytest.mark.parametrize(
     "name,arguments",
     [

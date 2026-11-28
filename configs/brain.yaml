@@ -3,7 +3,7 @@ llm:
   host: "http://127.0.0.1:11434"
   text_model: "qwen2.5:3b"
   vision_model: "moondream:latest"
-  keep_alive: 0
+  keep_alive: 60
   vram_budget_gb: 3.6
   timeout_s: 180.0
   system_prompt: brain/prompts/system.md

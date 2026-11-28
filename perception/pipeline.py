@@ -12,7 +12,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from common.config import NetworkConfig, PerceptionConfig
+from common.config import CameraConfig, NetworkConfig, PerceptionConfig
 from common.schemas import Event, FaceResult, PoseResult, State, Track, ZoneSummary
 from common.timing import FPSMeter
 from perception.camera import create_camera
@@ -147,6 +147,66 @@ class PerceptionPipeline:
     def get_zones(self) -> dict[str, list[list[float]]]:
         """Return the current zones."""
         return self.events.zones
+
+    def get_source(self) -> dict[str, Any]:
+        """Return the current camera source settings."""
+        camera = self.perception.camera
+        return {
+            "type": camera.type,
+            "file": camera.file,
+            "url": camera.url,
+            "index": camera.index,
+            "target_fps": camera.target_fps,
+        }
+
+    def set_source(self, source: dict[str, Any]) -> dict[str, Any]:
+        """Switch the camera source at runtime and reset tracking state."""
+        source_type = source.get("type")
+        if source_type not in {"file", "rtsp", "mjpeg", "webcam"}:
+            raise ValueError("source type must be file, rtsp, mjpeg, or webcam")
+        update: dict[str, Any] = {"type": source_type}
+        if source_type == "file":
+            path = source.get("path") or source.get("file")
+            if not path or not Path(path).is_file():
+                raise ValueError("file not found")
+            update["file"] = str(path)
+            update["url"] = None
+        elif source_type in {"rtsp", "mjpeg"}:
+            url = source.get("url")
+            if not url:
+                raise ValueError("url is required for a live feed")
+            update["url"] = str(url)
+            update["file"] = None
+        else:
+            update["index"] = int(source.get("index", 0) or 0)
+            update["file"] = None
+        if source.get("target_fps"):
+            update["target_fps"] = int(source["target_fps"])
+
+        camera_cfg = self.perception.camera.model_copy(update=update)
+        new_camera = create_camera(camera_cfg)
+        new_tracker = create_tracker(self.perception.tracker, self.perception.detector)
+        self.stop()
+        with self._lock:
+            self.perception.camera = camera_cfg
+            self.camera = new_camera
+            self.tracker = new_tracker
+            self.events.reset()
+            face_reset = getattr(self.face, "reset", None)
+            if callable(face_reset):
+                face_reset()
+            pose_reset = getattr(self.pose, "reset", None)
+            if callable(pose_reset):
+                pose_reset()
+            self._recent.clear()
+            self._last_ts = -1.0
+            self._fps = FPSMeter(window=30)
+            self._state = State(ts=time.time(), fps=0.0, latency_ms=0.0)
+            self._latest = None
+            self._latest_annotated = None
+        self.start()
+        LOGGER.info("camera source switched to %s", self.camera)
+        return self.get_source()
 
     def set_zones(self, zones: dict[str, list[list[float]]]) -> dict[str, list[list[float]]]:
         """Replace the current zones."""
