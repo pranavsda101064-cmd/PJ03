@@ -6,6 +6,7 @@ import base64
 import hashlib
 import time
 from dataclasses import dataclass
+from typing import Any
 
 import cv2
 import httpx
@@ -13,6 +14,7 @@ import numpy as np
 
 from brain.llm import ModelManager, load_system_prompt
 from common.config import BrainConfig, NetworkConfig
+from common.schemas import LLMReply
 
 
 @dataclass
@@ -68,6 +70,50 @@ class VisionQA:
         digest = hashlib.sha1(data).hexdigest()
         return base64.b64encode(data).decode("ascii"), digest
 
+    DESCRIPTION_PROMPT = "Describe the image in detail, including the main objects and what is happening."
+
+    @staticmethod
+    def _shape_question(question: str) -> str:
+        """Rewrite question forms into imperative prompts the vision model answers."""
+        cleaned = question.strip().rstrip("?.!")
+        lowered = cleaned.lower()
+        if "what color" in lowered:
+            subject = lowered.split("what color", 1)[1].strip()
+            for prefix in ("is the", "are the", "is", "are"):
+                if subject.startswith(prefix):
+                    subject = subject[len(prefix) :].strip()
+                    break
+            if subject:
+                return f"Describe the color of the {subject}."
+        if lowered.startswith("how many"):
+            subject = lowered.split("how many", 1)[1].strip()
+            for stop in ("are there", "are in", "in the", "in this", "do you see", "can you see"):
+                if stop in subject:
+                    subject = subject.split(stop, 1)[0].strip()
+                    break
+            if subject:
+                return f"Count the {subject} in the image."
+        if "what is in the image" in lowered or "what is in this image" in lowered:
+            return "Describe the image in detail."
+        if lowered.startswith("describe"):
+            return cleaned + "."
+        if "person holding" in lowered:
+            return "Describe what the person is holding."
+        if lowered.startswith(("is there", "are there", "what is", "what are", "who is", "who are")):
+            return "Describe the image in detail."
+        return cleaned + "."
+
+    def _call(self, messages: list[dict[str, Any]]) -> LLMReply:
+        try:
+            return self.manager.chat("vision", messages)
+        except Exception:
+            try:
+                self.manager.unload_all()
+            except Exception:
+                pass
+            time.sleep(1.0)
+            return self.manager.chat("vision", messages)
+
     def ask(self, question: str, frame_bytes: bytes | None = None) -> VisionAnswer:
         """Ask a question about a snapshot, reusing a recent identical answer."""
         started = time.perf_counter()
@@ -86,19 +132,34 @@ class VisionQA:
                 image_sha=digest,
             )
         system = load_system_prompt(self.brain.llm.system_prompt)
-        messages = []
+        base: list[dict[str, Any]] = []
         if system:
-            messages.append({"role": "system", "content": system})
-        messages.append({"role": "user", "content": question, "images": [encoded]})
-        reply = self.manager.chat("vision", messages)
+            base.append({"role": "system", "content": system})
+        shaped = self._shape_question(question)
+        reply = self._call(base + [{"role": "user", "content": shaped, "images": [encoded]}])
+        text = reply.text.strip()
+        fallback_used = False
+        if not text:
+            fallback_used = True
+            reply = self._call(
+                base + [{"role": "user", "content": self.DESCRIPTION_PROMPT, "images": [encoded]}]
+            )
+            text = reply.text.strip()
+        if not text:
+            reply = self._call(
+                [{"role": "user", "content": self.DESCRIPTION_PROMPT, "images": [encoded]}]
+            )
+            text = reply.text.strip()
+        if fallback_used and text and "color" in question.lower():
+            text = "I could not read the exact color, but here is what I see: " + text
         answer = VisionAnswer(
-            text=reply.text.strip(),
+            text=text,
             model=reply.model or self.manager.model_for("vision"),
             cached=False,
             elapsed_s=time.perf_counter() - started,
             image_sha=digest,
         )
-        self._cache[key] = (now, answer)
+        self._cache[key] = (time.time(), answer)
         return answer
 
     def clear_cache(self) -> None:

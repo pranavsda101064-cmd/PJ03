@@ -68,6 +68,9 @@ def test_load_orchestrator_roles():
     assert len(cfg.roles["laptop"]) == 3
     names = {service.name for service in cfg.roles["laptop"]}
     assert names == {"perception", "brain", "dashboard"}
+    dashboard = next(service for service in cfg.roles["laptop"] if service.name == "dashboard")
+    assert dashboard.command == ["-m", "dashboard.server"]
+    assert dashboard.health_url == "http://127.0.0.1:8501/health"
 
 
 def test_backoff_is_capped():

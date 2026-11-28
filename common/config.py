@@ -23,6 +23,7 @@ class NetworkConfig(BaseModel):
 
     perception: Endpoint
     brain: Endpoint
+    dashboard: Endpoint = Field(default_factory=lambda: Endpoint(host="127.0.0.1", port=8501))
     jetson_url: str
     auth_token: str
 

@@ -71,6 +71,13 @@ def create_app(
         reply = agent.handle(body.text, speak=body.speak)
         return {"reply": reply.text, "tools": reply.tools, "spoken": reply.spoken}
 
+    @app.post("/chat/reset")
+    def reset_chat(_: None = Depends(require_token)) -> dict[str, Any]:
+        reset = getattr(agent, "reset", None)
+        if callable(reset):
+            reset()
+        return {"status": "ok"}
+
     @app.get("/memory/search")
     def memory_search(
         q: str = Query(min_length=1),

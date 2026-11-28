@@ -6,37 +6,13 @@ Local multimodal edge assistant. Fully offline. See AGENTS.md for the build blue
 
 - `configs/` YAML configuration for both nodes
 - `common/` shared schemas, interfaces, config loaders, logging, timing
-- `perception/` Jetson perception node (also runs on laptop in dev)
-- `brain/` laptop reasoning, voice, and memory node
+- `perception/` perception node (also runs on the laptop in dev)
+- `brain/` reasoning, voice, and memory node
+- `dashboard/` local HTML UI and the legacy Streamlit page
 - `orchestrator/` process supervision
 - `bench/` benchmarks
 - `tests/` pytest suite
 - `docs/` progress and benchmark reports
-
-## Upload media or connect a feed
-
-In the dashboard Source tab you can:
-- Upload an image or video. Images are converted to a looping clip. The system annotates it live.
-- Connect an RTSP or MJPEG live feed by URL.
-- Switch back to the laptop sample clip, or use webcam 0 if a camera exists.
-
-Uploads are stored under data/uploads. The Live tab shows the annotated view and can download the annotated frame. The Chat tab lets you ask about the current media and follow up; turn on "Speak chat replies" for spoken answers. The brain keeps chat history, so follow-up questions work.
-
-## Development
-
-```
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
-.\.venv\Scripts\python.exe -m pytest
-```
-
-## Dashboard
-
-```
-.\.venv\Scripts\python.exe -m streamlit run dashboard/app.py
-```
-
-Open http://127.0.0.1:8501. Streamlit analytics are disabled in .streamlit/config.toml, so the dashboard makes only local calls to the perception and brain nodes.
 
 ## Run everything on this laptop
 
@@ -47,7 +23,7 @@ The laptop is the only machine. Perception, brain, dashboard, Ollama, memory, an
 .\scripts\run_laptop.ps1
 ```
 
-Open http://127.0.0.1:8501 for the dashboard. The script starts the laptop orchestrator role, which supervises perception on 127.0.0.1:8001, brain on 127.0.0.1:8002, and the dashboard on 127.0.0.1:8501.
+Open http://127.0.0.1:8501. The script starts the laptop orchestrator role, which supervises perception on 127.0.0.1:8001, brain on 127.0.0.1:8002, and the dashboard on 127.0.0.1:8501.
 
 Push to talk:
 ```
@@ -64,7 +40,35 @@ Microphone check:
 .\.venv\Scripts\python.exe scripts\audio_check.py --all
 ```
 
-Notes:
+## Dashboard
+
+The default dashboard is a lightweight local HTML, CSS, and JavaScript UI served by FastAPI. It polls local endpoints for the annotated view, state, events, memory, and benchmarks.
+
+```
+.\.venv\Scripts\python.exe -m dashboard.server
+```
+
+Open http://127.0.0.1:8501. The laptop role starts it with the rest of the stack. The legacy Streamlit page remains at dashboard/app.py but is not started by default.
+
+## Upload media or connect a feed
+
+In the Source panel you can:
+- Upload an image or video. Images are converted to a looping clip. Videos are re-encoded to H.264 so OpenCV can always read them. The system annotates the media live.
+- Connect an RTSP or MJPEG live feed by URL.
+- Switch back to the laptop sample clip, or use webcam 0 if a camera exists.
+
+Uploads are stored under data/uploads. The Live view shows the annotated frame and can download it. In Chat you can ask about the current media and follow up; tick Speak for spoken answers. Switching the source clears the chat context so old answers do not leak into a new video. The brain keeps history within a conversation.
+
+## Development
+
+```
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pytest
+```
+
+## Notes
+
 - No camera is detected by Windows on this laptop. Perception uses `data/evidence/laptop_camera.mp4` as an interim source. When a webcam is available, set `camera.type: webcam` and `camera.index: 0` in configs/perception.yaml.
-- The detector runs on CPU (`detector.device: cpu`) so Ollama keeps the 4 GB VRAM.
+- The detector runs on CPU (`detector.device: cpu`) so Ollama keeps the 4 GB VRAM. All COCO classes are enabled so arbitrary uploads such as animals are detected.
 - The microphone endpoints are present but currently capture near silence. Use audio_check and the Windows sound settings to unmute and raise the input level.

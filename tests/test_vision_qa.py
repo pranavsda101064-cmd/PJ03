@@ -134,6 +134,37 @@ def _ollama_available() -> bool:
         return False
 
 
+def test_shape_question():
+    assert VisionQA._shape_question("What color is the elephant?") == "Describe the color of the elephant."
+    assert VisionQA._shape_question("How many elephants are there?") == "Count the elephants in the image."
+    assert VisionQA._shape_question("What is in the image?") == "Describe the image in detail."
+    assert (
+        VisionQA._shape_question("Describe this image in one short sentence.")
+        == "Describe this image in one short sentence."
+    )
+
+
+def test_empty_answer_falls_back_to_description():
+    class SequenceManager:
+        def __init__(self):
+            self.calls = []
+            self.replies = [LLMReply(text=""), LLMReply(text="A cup on a desk.", model="moondream")]
+
+        def chat(self, kind, messages, tools=None):
+            self.calls.append(messages)
+            return self.replies.pop(0)
+
+        def model_for(self, kind):
+            return "moondream"
+
+    manager = SequenceManager()
+    qa, _, _ = build(manager, jpeg(200, 200))
+    answer = qa.ask("What color is the cup?")
+    assert "could not read the exact color" in answer.text
+    assert "cup on a desk" in answer.text
+    assert len(manager.calls) == 2
+
+
 @pytest.mark.timeout(600)
 @pytest.mark.skipif(not _ollama_available(), reason="ollama server not reachable")
 def test_real_vision_then_text():

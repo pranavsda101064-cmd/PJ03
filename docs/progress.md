@@ -614,6 +614,30 @@ Remaining for laptop-only:
 - No camera device exists on this laptop. A USB webcam or an enabled built-in camera is needed for live vision. The interim source is a local clip.
 - Microphone still captures near silence on default, ASUS, and Realtek WASAPI endpoints. Check the hardware mute key and Windows input level, then rerun scripts/audio_check.py and scripts/talk.py.
 
+## HTML dashboard and arbitrary media
+
+What changed:
+- Replaced Streamlit as the default UI with a local FastAPI server and a vanilla HTML, CSS, and JavaScript front end in dashboard/server.py and dashboard/static. The Streamlit page remains as a legacy option.
+- The new UI polls local endpoints for the annotated view, state, events, memory, source, and benchmarks. Uploads, live feed URLs, presets, chat, New chat, and a Speak toggle are all in the page.
+- Uploaded videos are re-encoded to H.264 with ffmpeg, images are converted to looping mp4, and the source switches immediately. Switching source resets tracking, face, pose, and event state, and clears the brain chat context.
+- Detector classes are now empty, meaning all COCO classes, so arbitrary media such as an elephant video is detected.
+- Vision questions are rewritten into imperative prompts because moondream returns empty text for some question forms. If the specific answer is empty, VisionQA falls back to a general description. Color questions get an explicit note that the exact color was not readable.
+- Clear vision questions are routed directly to ask_about_view before any text model call, which removes the text model swap and cuts latency.
+- Added tests/test_server.py for the HTML server, upload conversion, video transcode, presets, and camera source switching. Added vision prompt shaping and empty-answer fallback tests.
+- Full suite: 183 passed, 2 skipped.
+
+Verified with the elephant video:
+- Upload transcoded and switched the source; the state showed 6 to 9 elephant tracks, center zone counts, and a 13.5 to 13.9 FPS camera.
+- "What is in the image?" returned a correct elephant description in 5.3 to 8.2 s.
+- "What color is the elephant?" returned an honest fallback description in 2.4 s.
+- "How many elephants are there?" answered from follow-up context in 7.7 s.
+- The HTML UI served root and static files, and the browser opened at 127.0.0.1:8501.
+- Final short audit: 180.7 s, 179 samples, 0 non-loopback connections.
+
+Remaining:
+- Moondream is weak at some attribute questions such as exact color. The fallback is honest but not a precise color answer.
+- Microphone and webcam hardware issues are unchanged.
+
 ## Media ingest and chat
 
 What was added:

@@ -13,10 +13,14 @@ from common.schemas import MemoryHit, Transcript
 class FakeAgent:
     def __init__(self):
         self.calls = []
+        self.resets = 0
 
     def handle(self, text, speak=True):
         self.calls.append((text, speak))
         return AgentReply(text="hello", tools=["get_scene_state"], spoken=speak)
+
+    def reset(self):
+        self.resets += 1
 
 
 class FakeBackend:
@@ -119,3 +123,10 @@ def test_memory_search_endpoint():
     payload = response.json()
     assert payload["hits"][0]["text"] == "hit for keys"
     assert payload["hits"][0]["meta"]["k"] == 3
+
+
+def test_chat_reset_endpoint():
+    client, headers = make_client()
+    response = client.post("/chat/reset", headers=headers)
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"

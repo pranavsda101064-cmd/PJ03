@@ -341,6 +341,18 @@ class Agent:
 
     def handle(self, user_text: str, speak: bool = True) -> AgentReply:
         """Run one user turn through the model and tools."""
+        if (
+            self.vision is not None
+            and self._vision_intent(user_text)
+            and not self._memory_intent(user_text)
+        ):
+            call = ToolCall(name="ask_about_view", arguments={"question": user_text})
+            try:
+                result = self._execute(call, self._parse(call))
+            except Exception:
+                result = "error: vision failed"
+            if result and not result.startswith("error:") and result != "vision is not available":
+                return self._finish(result, [call], user_text, speak, 1)
         messages = build_messages(self.system, self.history, user_text)
         executed: list[ToolCall] = []
         malformed_retried = False
@@ -391,16 +403,11 @@ class Agent:
                 call = ToolCall(name="ask_about_view", arguments={"question": user_text})
                 result = self._execute(call, self._parse(call))
                 executed.append(call)
-                messages.append(
-                    {
-                        "role": "assistant",
-                        "content": reply.text,
-                        "tool_calls": [{"function": {"name": call.name, "arguments": call.arguments}}],
-                    }
-                )
+                if result and not result.startswith("error:"):
+                    return self._finish(result, executed, user_text, speak, iterations)
                 messages.append({"role": "tool", "content": result, "tool_name": call.name})
                 messages.append(
-                    {"role": "user", "content": "Use the vision result to answer the user in one or two short spoken sentences."}
+                    {"role": "user", "content": "Vision is unavailable. Answer directly and say you cannot see it."}
                 )
                 continue
             if not calls:
@@ -458,6 +465,8 @@ class Agent:
                         speak,
                         iterations,
                     )
+                if len(calls) == 1 and call.name == "ask_about_view" and result and not result.startswith("error:"):
+                    return self._finish(result, executed, user_text, speak, iterations)
             if len(executed) >= self.max_calls:
                 messages.append({"role": "user", "content": "Tool limit reached. Answer the user now using the results."})
                 final = self.manager.chat("text", messages)

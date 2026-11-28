@@ -31,5 +31,5 @@ roles:
       command: ["-m", "brain.main"]
       health_url: "http://127.0.0.1:8002/health"
     - name: dashboard
-      command: ["-m", "streamlit", "run", "dashboard/app.py", "--server.headless", "true", "--server.port", "8501"]
-      health_url: "http://127.0.0.1:8501/"
+      command: ["-m", "dashboard.server"]
+      health_url: "http://127.0.0.1:8501/health"

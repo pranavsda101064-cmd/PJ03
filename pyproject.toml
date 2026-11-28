@@ -41,6 +41,11 @@ api = [
     "httpx>=0.27",
 ]
 dashboard = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "httpx>=0.27",
+    "python-multipart>=0.0.9",
+    "opencv-python>=4.10",
     "streamlit>=1.37",
 ]
 dev = [
@@ -67,6 +72,7 @@ all = [
     "pytest>=8",
     "pytest-timeout>=2",
     "streamlit>=1.37",
+    "python-multipart>=0.0.9",
 ]
 
 [tool.setuptools.packages.find]

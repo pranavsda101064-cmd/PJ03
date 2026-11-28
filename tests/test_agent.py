@@ -153,6 +153,7 @@ def test_vision_intent_forces_ask_about_view():
     assert reply.tools == ["ask_about_view"]
     assert vision.questions == ["What is in the image?"]
     assert "cup" in reply.text.lower()
+    assert len(manager.calls) == 0
 
 
 def test_vision_followup_forces_ask_about_view():
@@ -161,7 +162,8 @@ def test_vision_followup_forces_ask_about_view():
     reply = agent.handle("What color is it?", speak=False)
     assert reply.tools == ["ask_about_view"]
     assert vision.questions == ["What color is it?"]
-    assert "red" in reply.text.lower()
+    assert "cup" in reply.text.lower()
+    assert len(manager.calls) == 0
 
 
 @pytest.mark.parametrize(

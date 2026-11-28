@@ -69,6 +69,10 @@ Environment decisions recorded during setup:
 - Audio: audio.input_gain is configurable for quiet microphones.
 - Single-laptop mode: perception and brain bind 127.0.0.1, the detector runs on CPU at imgsz 480 to keep VRAM for Ollama, pose is throttled to 2 Hz, and the interim camera is a local clip. The orchestrator role laptop starts perception, brain, and dashboard together. Switch camera to webcam and the detector to GPU on the Jetson.
 - Laptop keep_alive is 60 so text and vision models stay warm between follow-up questions. ModelManager still keeps only one model resident and unloads the other on a swap.
+- Dashboard: the default UI is a local FastAPI server plus vanilla HTML, CSS, and JavaScript in dashboard/server.py and dashboard/static. It polls local endpoints for the annotated view, state, events, memory, and benchmarks. The Streamlit page in dashboard/app.py remains as a legacy option.
+- Media ingest: the dashboard can upload images or videos and switch to RTSP or MJPEG feeds at runtime. Videos are re-encoded to H.264 with ffmpeg so OpenCV always reads them, images become looping mp4 clips, and switching the source resets tracking state and chat context.
+- Detector classes are empty in perception.yaml, which means all COCO classes. This is required so arbitrary uploads such as animals are detected and tracked.
+- Vision: moondream returns empty text for some question forms, so VisionQA shapes questions into imperative prompts and falls back to a general image description. Color questions may return a description with an explicit note that the exact color was not readable.
 
 ## 3. Model stack (chosen)
 

@@ -21,6 +21,7 @@ def test_network_config():
     cfg = load_network()
     assert cfg.perception.port == 8001
     assert cfg.brain.port == 8002
+    assert cfg.dashboard.port == 8501
     assert cfg.auth_token
 
 
@@ -28,7 +29,7 @@ def test_perception_config():
     cfg = load_perception()
     assert cfg.camera.target_fps == 15
     assert cfg.camera.type == "file"
-    assert "person" in cfg.detector.classes
+    assert cfg.detector.classes == []
     assert cfg.detector.device == "cpu"
     assert cfg.face.consecutive_matches == 3
     assert cfg.events.clip_seconds == 10

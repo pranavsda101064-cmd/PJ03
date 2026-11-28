@@ -11,7 +11,7 @@ detector:
   weights: yolo11n.pt
   imgsz: 480
   conf: 0.35
-  classes: [person, cup, bottle, laptop, cell phone, backpack]
+  classes: []           # empty means all COCO classes, needed for arbitrary uploads
   device: cpu
 tracker:
   type: bytetrack
