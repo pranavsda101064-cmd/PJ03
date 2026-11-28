@@ -61,10 +61,13 @@ def wait_for(supervisor: Supervisor, predicate, timeout: float = 12.0) -> bool:
 
 def test_load_orchestrator_roles():
     cfg = load_orchestrator()
-    assert {"perception", "brain", "all"} <= set(cfg.roles)
+    assert {"perception", "brain", "all", "laptop"} <= set(cfg.roles)
     assert cfg.roles["perception"][0].command == ["-m", "perception.main"]
     assert cfg.roles["brain"][0].command == ["-m", "brain.main"]
     assert len(cfg.roles["all"]) == 2
+    assert len(cfg.roles["laptop"]) == 3
+    names = {service.name for service in cfg.roles["laptop"]}
+    assert names == {"perception", "brain", "dashboard"}
 
 
 def test_backoff_is_capped():

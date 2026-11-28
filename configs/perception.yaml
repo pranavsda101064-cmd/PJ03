@@ -1,7 +1,7 @@
 camera:
-  type: rtsp            # rtsp | mjpeg | file | webcam
+  type: file            # laptop only: local clip until a webcam is available; switch to webcam with index
   url: "rtsp://PHONE_IP:PORT/stream"
-  file: null
+  file: "data/evidence/laptop_camera.mp4"
   index: 0
   target_fps: 15
   reconnect_s: 2
@@ -9,9 +9,10 @@ camera:
   blur_downscale: 320
 detector:
   weights: yolo11n.pt
-  imgsz: 640
+  imgsz: 480
   conf: 0.35
   classes: [person, cup, bottle, laptop, cell phone, backpack]
+  device: cpu
 tracker:
   type: bytetrack
   match_iou: 0.3
@@ -24,7 +25,7 @@ face:
   threshold: 0.363
 pose:
   backend: yolo
-  max_hz: 5
+  max_hz: 2
   model_path: models/pose_landmarker_lite.task
   yolo_weights: yolo11n-pose.pt
   yolo_imgsz: 640
@@ -36,7 +37,8 @@ pose:
   walk_speed: 0.08
   wave_min_oscillations: 2
   gesture_window_s: 1.5
-zones: {}
+zones:
+  center: [[0.25, 0.2], [0.75, 0.2], [0.75, 0.9], [0.25, 0.9]]
 events:
   debounce_frames: 5
   evidence_dir: data/evidence

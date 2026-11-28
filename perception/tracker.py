@@ -127,15 +127,17 @@ class UltralyticsByteTrack(Tracker):
     def update(self, detections: list[Detection], frame: np.ndarray) -> list[Track]:
         """Run ByteTrack on the frame and return active tracks."""
         model = self._ensure_model()
-        results = model.track(
-            frame,
-            persist=True,
-            tracker="bytetrack.yaml",
-            imgsz=self.detector_cfg.imgsz,
-            conf=self.detector_cfg.conf,
-            classes=self._class_ids or None,
-            verbose=False,
-        )
+        options: dict[str, Any] = {
+            "persist": True,
+            "tracker": "bytetrack.yaml",
+            "imgsz": self.detector_cfg.imgsz,
+            "conf": self.detector_cfg.conf,
+            "classes": self._class_ids or None,
+            "verbose": False,
+        }
+        if self.detector_cfg.device and self.detector_cfg.device != "auto":
+            options["device"] = self.detector_cfg.device
+        results = model.track(frame, **options)
         return self._to_tracks(results)
 
     def _to_tracks(self, results: Any) -> list[Track]:

@@ -76,7 +76,7 @@ def test_ultralytics_bytetrack_mapping():
     model = _Model()
     tracker = UltralyticsByteTrack(
         TrackerConfig(),
-        DetectorConfig(weights="x", classes=["person"]),
+        DetectorConfig(weights="x", classes=["person"], device="cpu"),
         model=model,
     )
     frame = np.zeros((8, 8, 3), dtype=np.uint8)
@@ -88,6 +88,7 @@ def test_ultralytics_bytetrack_mapping():
     assert model.calls[0]["tracker"] == "bytetrack.yaml"
     assert model.calls[0]["persist"] is True
     assert model.calls[0]["classes"] == [0]
+    assert model.calls[0]["device"] == "cpu"
 
 
 def test_create_tracker_selects_implementation():

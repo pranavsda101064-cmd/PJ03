@@ -67,6 +67,7 @@ Environment decisions recorded during setup:
 - Offline enforcement: brain/__init__.py sets HF_HUB_OFFLINE, TRANSFORMERS_OFFLINE, and HF_HUB_DISABLE_TELEMETRY. perception/__init__.py sets YOLO_OFFLINE. Streamlit analytics are off in .streamlit/config.toml.
 - Laptop dev networking: network.yaml jetson_url points at http://127.0.0.1:8001 so the brain can reach the local perception node. Change it to the Jetson LAN IP on the board.
 - Audio: audio.input_gain is configurable for quiet microphones.
+- Single-laptop mode: perception and brain bind 127.0.0.1, the detector runs on CPU at imgsz 480 to keep VRAM for Ollama, pose is throttled to 2 Hz, and the interim camera is a local clip. The orchestrator role laptop starts perception, brain, and dashboard together. Switch camera to webcam and the detector to GPU on the Jetson.
 
 ## 3. Model stack (chosen)
 

@@ -31,6 +31,7 @@ Tool guide:
 Use a tool when the answer depends on the camera, on memory, or on an action. If the user just chats, answer directly.
 For anything about the past, earlier times, yesterday, last hour, an hour ago, or whether you remember something, use search_memory.
 Use list_recent_events only when the user asks for the latest few events.
+If a tool result starts with refused, say that the action needs the enrolled admin in front of the camera. Never claim the admin is present when the tool was refused.
 Examples:
 - "Where did I leave my keys?" calls search_memory.
 - "Do you remember where the blue bag is?" calls search_memory.
@@ -236,6 +237,19 @@ class Agent:
         "previously",
         "earlier today",
     )
+    VISION_CUES = (
+        "in the image",
+        "in the picture",
+        "in the photo",
+        "what do you see",
+        "describe the scene",
+        "describe the image",
+        "on my desk",
+        "on the table",
+        "in the view",
+        "look like",
+        "look at",
+    )
 
     @classmethod
     def _memory_intent(cls, text: str) -> bool:
@@ -243,6 +257,11 @@ class Agent:
         if "remember that" in lowered or "please remember" in lowered:
             return False
         return any(cue in lowered for cue in cls.MEMORY_CUES)
+
+    @classmethod
+    def _vision_intent(cls, text: str) -> bool:
+        lowered = text.lower()
+        return any(cue in lowered for cue in cls.VISION_CUES)
 
     @staticmethod
     def _time_hint(text: str) -> str | None:
@@ -354,6 +373,29 @@ class Agent:
                     {"role": "user", "content": "Use the memory results to answer the user in one or two short spoken sentences."}
                 )
                 continue
+            force_vision = (
+                remaining > 0
+                and self._vision_intent(user_text)
+                and not any(call.name == "search_memory" for call in executed)
+                and not any(call.name == "ask_about_view" for call in executed)
+                and (not calls or calls[0].name == "get_scene_state")
+            )
+            if force_vision:
+                call = ToolCall(name="ask_about_view", arguments={"question": user_text})
+                result = self._execute(call, self._parse(call))
+                executed.append(call)
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": reply.text,
+                        "tool_calls": [{"function": {"name": call.name, "arguments": call.arguments}}],
+                    }
+                )
+                messages.append({"role": "tool", "content": result, "tool_name": call.name})
+                messages.append(
+                    {"role": "user", "content": "Use the vision result to answer the user in one or two short spoken sentences."}
+                )
+                continue
             if not calls:
                 return self._finish(reply.text, executed, user_text, speak, iterations)
             calls = reply.tool_calls[:remaining]
@@ -401,6 +443,14 @@ class Agent:
                 result = self._execute(call, args)
                 executed.append(call)
                 messages.append({"role": "tool", "content": result, "tool_name": call.name})
+                if result.startswith("refused:"):
+                    return self._finish(
+                        "I can only do that when the enrolled admin is in front of the camera.",
+                        executed,
+                        user_text,
+                        speak,
+                        iterations,
+                    )
             if len(executed) >= self.max_calls:
                 messages.append({"role": "user", "content": "Tool limit reached. Answer the user now using the results."})
                 final = self.manager.chat("text", messages)

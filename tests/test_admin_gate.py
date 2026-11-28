@@ -167,10 +167,10 @@ def test_agent_runs_sensitive_tool_for_admin():
 
 
 def test_agent_refuses_sensitive_tool_for_unknown():
-    reply, perception, manager = run_agent_with_state(state(admin=False))
+    reply, perception, _ = run_agent_with_state(state(admin=False))
+    assert reply.tools == ["set_zone"]
     assert perception.set_calls == []
-    tool_messages = [msg for msg in manager.calls[-1]["messages"] if msg.get("role") == "tool"]
-    assert tool_messages and "refused" in str(tool_messages[0]["content"])
+    assert "admin" in reply.text.lower()
 
 
 def test_agent_denies_when_face_feed_drops():

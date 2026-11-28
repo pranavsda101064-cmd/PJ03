@@ -47,6 +47,7 @@ class DetectorConfig(BaseModel):
     imgsz: int = 640
     conf: float = 0.35
     classes: list[str] = Field(default_factory=list)
+    device: str = "auto"
 
 
 class TrackerConfig(BaseModel):

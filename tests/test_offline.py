@@ -16,7 +16,7 @@ def test_brain_package_enforces_offline_env():
 
 
 def test_audio_input_gain_default():
-    assert load_brain().audio.input_gain == 1.0
+    assert load_brain().audio.input_gain == 10.0
 
 
 def test_perception_enforces_yolo_offline():

@@ -27,9 +27,13 @@ def test_network_config():
 def test_perception_config():
     cfg = load_perception()
     assert cfg.camera.target_fps == 15
+    assert cfg.camera.type == "file"
     assert "person" in cfg.detector.classes
+    assert cfg.detector.device == "cpu"
     assert cfg.face.consecutive_matches == 3
     assert cfg.events.clip_seconds == 10
+    assert cfg.pose.max_hz == 2
+    assert "center" in cfg.zones
 
 
 def test_brain_config():
@@ -38,6 +42,7 @@ def test_brain_config():
     assert cfg.llm.keep_alive == 0
     assert cfg.tts.voice == "af_heart"
     assert cfg.stt.mode == "push_to_talk"
+    assert cfg.audio.input_gain == 10.0
     assert cfg.agent.max_tool_calls == 3
 
 

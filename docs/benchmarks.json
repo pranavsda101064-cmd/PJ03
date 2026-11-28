@@ -1,7 +1,7 @@
 {
-  "timestamp": "2026-11-28T01:42:14.185557+00:00",
+  "timestamp": "2026-11-28T02:11:13.739119+00:00",
   "environment": {
-    "timestamp": "2026-11-28T01:42:14.185576+00:00",
+    "timestamp": "2026-11-28T02:11:13.739143+00:00",
     "python": "3.13.14 (tags/v3.13.14:fd17997, Jun 10 2026, 13:03:48) [MSC v.1944 64 bit (AMD64)]",
     "os": {
       "platform": "Windows-11-10.0.26300-SP0",
@@ -18,14 +18,14 @@
     },
     "memory": {
       "total_mb": 32175.1,
-      "available_mb": 19321.1,
-      "percent_used": 40.0
+      "available_mb": 18844.4,
+      "percent_used": 41.4
     },
     "disk": {
       "path": "D:\\Hackthon\\pj03",
       "total_gb": 403.11,
-      "free_gb": 181.05,
-      "used_gb": 222.06
+      "free_gb": 180.99,
+      "used_gb": 222.12
     },
     "gpu": {
       "nvidia_smi": true,
@@ -34,7 +34,7 @@
         {
           "name": "NVIDIA GeForce RTX 3050 Ti Laptop GPU",
           "memory_total_mb": 4096.0,
-          "memory_free_mb": 3302.0,
+          "memory_free_mb": 3297.0,
           "driver": "596.36"
         }
       ]
@@ -67,13 +67,13 @@
   },
   "gpu": {
     "available": true,
-    "utilization_gpu": 13.0,
-    "memory_used": 657.0,
+    "utilization_gpu": 12.0,
+    "memory_used": 634.0,
     "memory_total": 4096.0,
-    "temperature_gpu": 51.0,
-    "power_draw": 6.49,
-    "clocks_current_graphics": 210.0,
-    "clocks_current_memory": 405.0
+    "temperature_gpu": 53.0,
+    "power_draw": 11.09,
+    "clocks_current_graphics": 915.0,
+    "clocks_current_memory": 6001.0
   },
   "power": {
     "nvpmodel": null,
@@ -83,7 +83,7 @@
     }
   },
   "vram": {
-    "used_mb": 657,
+    "used_mb": 634,
     "total_mb": 4096
   },
   "notes": [
@@ -104,97 +104,97 @@
     "pose_backend": "yolo",
     "detect": {
       "frames": 10,
-      "mean_ms": 17.52,
-      "min_ms": 16.09,
-      "max_ms": 18.88,
-      "fps": 57.09,
-      "cpu_percent": 26.1,
-      "ram_used_mb": 14102.1,
+      "mean_ms": 39.33,
+      "min_ms": 32.84,
+      "max_ms": 71.75,
+      "fps": 25.43,
+      "cpu_percent": 40.9,
+      "ram_used_mb": 13950.9,
       "gpu": {
         "available": true,
-        "utilization_gpu": 28.0,
-        "memory_used": 826.0,
+        "utilization_gpu": 34.0,
+        "memory_used": 633.0,
         "memory_total": 4096.0,
         "temperature_gpu": 52.0,
-        "power_draw": 17.91,
-        "clocks_current_graphics": 1485.0,
-        "clocks_current_memory": 6001.0
+        "power_draw": 7.78,
+        "clocks_current_graphics": 540.0,
+        "clocks_current_memory": 810.0
       }
     },
     "track": {
       "frames": 10,
-      "mean_ms": 17.31,
-      "min_ms": 16.16,
-      "max_ms": 18.61,
-      "fps": 57.78,
-      "cpu_percent": 23.4,
-      "ram_used_mb": 14110.6,
+      "mean_ms": 35.5,
+      "min_ms": 32.69,
+      "max_ms": 40.41,
+      "fps": 28.17,
+      "cpu_percent": 65.6,
+      "ram_used_mb": 13940.3,
       "gpu": {
         "available": true,
-        "utilization_gpu": 28.0,
-        "memory_used": 826.0,
+        "utilization_gpu": 29.0,
+        "memory_used": 633.0,
         "memory_total": 4096.0,
         "temperature_gpu": 52.0,
-        "power_draw": 17.91,
-        "clocks_current_graphics": 1485.0,
-        "clocks_current_memory": 6001.0
+        "power_draw": 7.64,
+        "clocks_current_graphics": 525.0,
+        "clocks_current_memory": 810.0
       }
     },
     "face": {
       "frames": 10,
-      "mean_ms": 40.38,
-      "min_ms": 37.44,
-      "max_ms": 47.68,
-      "fps": 24.77,
-      "cpu_percent": 28.3,
-      "ram_used_mb": 14084.9,
+      "mean_ms": 41.51,
+      "min_ms": 37.6,
+      "max_ms": 49.34,
+      "fps": 24.09,
+      "cpu_percent": 37.6,
+      "ram_used_mb": 13948.2,
       "gpu": {
         "available": true,
-        "utilization_gpu": 6.0,
-        "memory_used": 826.0,
+        "utilization_gpu": 36.0,
+        "memory_used": 633.0,
         "memory_total": 4096.0,
         "temperature_gpu": 52.0,
-        "power_draw": 13.35,
-        "clocks_current_graphics": 1485.0,
-        "clocks_current_memory": 6001.0
+        "power_draw": 7.67,
+        "clocks_current_graphics": 487.0,
+        "clocks_current_memory": 810.0
       }
     },
     "pose": {
       "frames": 10,
-      "mean_ms": 46.4,
-      "min_ms": 43.56,
-      "max_ms": 51.22,
-      "fps": 21.55,
-      "cpu_percent": 56.1,
-      "ram_used_mb": 14088.1,
+      "mean_ms": 49.22,
+      "min_ms": 45.65,
+      "max_ms": 52.93,
+      "fps": 20.32,
+      "cpu_percent": 66.7,
+      "ram_used_mb": 13968.1,
       "gpu": {
         "available": true,
-        "utilization_gpu": 6.0,
-        "memory_used": 826.0,
+        "utilization_gpu": 33.0,
+        "memory_used": 622.0,
         "memory_total": 4096.0,
         "temperature_gpu": 52.0,
-        "power_draw": 13.62,
-        "clocks_current_graphics": 1485.0,
-        "clocks_current_memory": 6001.0
+        "power_draw": 7.75,
+        "clocks_current_graphics": 480.0,
+        "clocks_current_memory": 810.0
       }
     },
     "end_to_end": {
       "frames": 10,
-      "mean_ms": 305.1,
-      "min_ms": 270.93,
-      "max_ms": 405.64,
-      "fps": 3.28,
-      "cpu_percent": 66.2,
-      "ram_used_mb": 14135.6,
+      "mean_ms": 457.58,
+      "min_ms": 375.31,
+      "max_ms": 548.4,
+      "fps": 2.19,
+      "cpu_percent": 87.7,
+      "ram_used_mb": 14062.4,
       "gpu": {
         "available": true,
-        "utilization_gpu": 4.0,
-        "memory_used": 826.0,
+        "utilization_gpu": 45.0,
+        "memory_used": 754.0,
         "memory_total": 4096.0,
-        "temperature_gpu": 53.0,
-        "power_draw": 13.77,
-        "clocks_current_graphics": 1485.0,
-        "clocks_current_memory": 6001.0
+        "temperature_gpu": 52.0,
+        "power_draw": 8.33,
+        "clocks_current_graphics": 840.0,
+        "clocks_current_memory": 810.0
       }
     },
     "unique_track_ids": 4,
@@ -211,38 +211,38 @@
     "vision_model": "moondream:latest",
     "ollama_available": true,
     "llm": {
-      "ttft_s": 0.35,
-      "tokens_per_s": 152.57,
-      "total_s": 0.365
+      "ttft_s": 0.393,
+      "tokens_per_s": 150.56,
+      "total_s": 0.408
     },
-    "vram_baseline_mb": 826,
-    "vram_text_used_mb": 3249,
-    "vram_text_mb": 2423,
-    "vram_vision_used_mb": 3093,
-    "vram_vision_mb": 2280,
+    "vram_baseline_mb": 674,
+    "vram_text_used_mb": 3033,
+    "vram_text_mb": 2359,
+    "vram_vision_used_mb": 2912,
+    "vram_vision_mb": 2284,
     "vision_answer": "\nA woman with long brown hair and a white hat adorned with blue feathers stands in front of a mirror, gazing at her own reflection.",
-    "swap_text_to_vision_s": 3.965,
-    "swap_vision_to_text_s": 3.266,
+    "swap_text_to_vision_s": 3.572,
+    "swap_vision_to_text_s": 3.108,
     "stt": {
       "audio_s": 11.0,
-      "mean_s": 6.306,
-      "real_time_factor": 0.573,
+      "mean_s": 6.288,
+      "real_time_factor": 0.572,
       "text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
     },
     "tts": {
       "audio_s": 2.67,
-      "mean_s": 1.266,
-      "real_time_factor": 0.475
+      "mean_s": 1.129,
+      "real_time_factor": 0.423
     },
     "memory": {
       "items": 50,
-      "search_mean_ms": 27.54,
-      "search_p95_ms": 30.58
+      "search_mean_ms": 27.07,
+      "search_p95_ms": 29.21
     },
     "end_to_end": {
-      "speech_end_to_audio_ready_s": 7.266,
-      "stt_s": 6.306,
-      "llm_ttft_s": 0.376,
+      "speech_end_to_audio_ready_s": 7.206,
+      "stt_s": 6.288,
+      "llm_ttft_s": 0.584,
       "note": "wall clock from speech end to first synthesized reply audio, Kokoro playback excluded"
     }
   }

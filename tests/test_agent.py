@@ -146,6 +146,15 @@ def test_get_scene_state_then_answer():
     assert tool_messages and tool_messages[0]["tool_name"] == "get_scene_state"
 
 
+def test_vision_intent_forces_ask_about_view():
+    manager = ScriptedManager([LLMReply(text="I cannot see it."), LLMReply(text="A cup is on the desk.")])
+    agent, _, vision, _, _ = make_agent(manager)
+    reply = agent.handle("What is in the image?", speak=False)
+    assert reply.tools == ["ask_about_view"]
+    assert vision.questions == ["What is in the image?"]
+    assert "cup" in reply.text.lower()
+
+
 @pytest.mark.parametrize(
     "name,arguments",
     [
@@ -220,9 +229,10 @@ def test_gate_refuses_sensitive_tool():
     manager = ScriptedManager([LLMReply(tool_calls=[call]), LLMReply(text="I cannot do that.")])
     agent, perception, _, _, _ = make_agent(manager, gate=gate)
     reply = agent.handle("set a zone", speak=False)
+    assert reply.tools == ["set_zone"]
     assert gate.calls == ["set_zone"]
     assert perception.set_calls == []
-    assert any("refused" in str(msg.get("content", "")) for msg in manager.calls[-1]["messages"] if msg.get("role") == "tool")
+    assert "admin" in reply.text.lower()
 
 
 def test_gate_allows_sensitive_tool():

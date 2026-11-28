@@ -1,8 +1,8 @@
 perception:
-  host: 0.0.0.0
+  host: 127.0.0.1
   port: 8001
 brain:
-  host: 0.0.0.0
+  host: 127.0.0.1
   port: 8002
 jetson_url: "http://127.0.0.1:8001"  # laptop dev points at local perception; use the Jetson LAN IP on the board
 auth_token: "change-me"

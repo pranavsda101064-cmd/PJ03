@@ -584,3 +584,32 @@ Refreshed benchmarks with YOLO pose:
 Remaining:
 - Live microphone needs the owner to check input mute and level.
 - Phone RTSP camera and Jetson hardware remain untested here.
+
+## Laptop-only deployment
+
+Goal: run perception, brain, dashboard, voice, and memory on this laptop alone.
+
+Changes:
+- network.yaml binds perception and brain to 127.0.0.1.
+- perception.yaml uses a local clip (data/evidence/laptop_camera.mp4) because no camera device exists, detector device cpu with imgsz 480, pose max_hz 2, and a center zone.
+- brain.yaml uses input_gain 10 and VAD threshold 0.35 for the quiet mic.
+- orchestrator.yaml adds role laptop that supervises perception, brain, and the Streamlit dashboard.
+- Added scripts/run_laptop.ps1, scripts/talk.py, scripts/audio_check.py, and scripts/make_sample_video.py.
+- MicAudioSource falls back to the device default sample rate and resamples to 16 kHz, so WASAPI endpoints work.
+- Agent now has a vision intent guard for image questions and a deterministic admin refusal reply.
+
+Results:
+- Full suite: 167 passed, 2 skipped.
+- Laptop role health: perception ok, brain ok, dashboard HTTP 200.
+- Perception: 11.7 to 12.2 pipeline FPS, camera 13.5 FPS, latency 31 to 42 ms, 2 stable tracks, 7 events with evidence, snapshot 200 at 57 KB annotated.
+- Vision: agent image question routed to ask_about_view and described Messi in 12.3 s; direct moondream call 3.8 s.
+- Admin gate: set_zone refused with the correct deterministic wording and zones unchanged.
+- Dashboard: 4 tabs, 0 exceptions, live camera FPS, tracks, events, and brain health.
+- Recovery: perception 19080 to 24720, brain 17216 to 25924, dashboard 12104 to 16672.
+- Clean laptop audit: 300.5 s, 299 samples, 0 non-loopback connections.
+- Laptop CPU benchmark: detect 25.43 FPS, track 28.17 FPS, pose 20.32 FPS, worst-case combined 2.19 FPS with face every frame, LLM TTFT 0.393 s, STT real time factor 0.572, TTS 0.423, speech to audio ready 7.21 s.
+- Live pipeline is much faster than the worst-case benchmark because production throttles face and pose.
+
+Remaining for laptop-only:
+- No camera device exists on this laptop. A USB webcam or an enabled built-in camera is needed for live vision. The interim source is a local clip.
+- Microphone still captures near silence on default, ASUS, and Realtek WASAPI endpoints. Check the hardware mute key and Windows input level, then rerun scripts/audio_check.py and scripts/talk.py.

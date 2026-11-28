@@ -21,7 +21,7 @@ stt:
   mode: push_to_talk
   language: en
   beam_size: 1
-  vad_threshold: 0.5
+  vad_threshold: 0.35
   min_speech_ms: 250
   min_silence_ms: 300
   max_utterance_s: 15.0
@@ -45,7 +45,7 @@ audio:
   output_device: default
   sample_rate: 16000
   chunk_ms: 32
-  input_gain: 1.0
+  input_gain: 10.0
 agent:
   max_tool_calls: 3
 admin:

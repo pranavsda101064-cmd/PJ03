@@ -54,6 +54,14 @@ def test_detector_handles_empty_results():
     assert detector.detect(np.zeros((4, 4, 3), dtype=np.uint8)) == []
 
 
+def test_detector_passes_device():
+    boxes = FakeBoxes(xyxy=[[1, 2, 3, 4]], conf=[0.9], cls=[0])
+    model = FakeModel(boxes)
+    detector = YoloDetector(DetectorConfig(weights="x", device="cpu", classes=["person"]), model=model)
+    detector.detect(np.zeros((4, 4, 3), dtype=np.uint8))
+    assert model.calls[0]["device"] == "cpu"
+
+
 def test_class_ids_mapping():
     assert class_ids({0: "person", 1: "cup", 2: "car"}, ["car", "person"]) == [0, 2]
     assert class_ids(["person", "cup"], ["cup"]) == [1]

@@ -56,13 +56,15 @@ class YoloDetector(Detector):
     def detect(self, frame: np.ndarray) -> list[Detection]:
         """Detect configured objects in one BGR frame."""
         model = self._ensure_model()
-        results = model.predict(
-            frame,
-            imgsz=self.cfg.imgsz,
-            conf=self.cfg.conf,
-            classes=self._class_ids or None,
-            verbose=False,
-        )
+        options: dict[str, Any] = {
+            "imgsz": self.cfg.imgsz,
+            "conf": self.cfg.conf,
+            "classes": self._class_ids or None,
+            "verbose": False,
+        }
+        if self.cfg.device and self.cfg.device != "auto":
+            options["device"] = self.cfg.device
+        results = model.predict(frame, **options)
         return self._to_detections(results)
 
     def _to_detections(self, results: Any) -> list[Detection]:

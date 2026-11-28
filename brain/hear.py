@@ -184,21 +184,46 @@ class MicAudioSource:
     def __init__(self, cfg: AudioConfig) -> None:
         self.cfg = cfg
 
+    @staticmethod
+    def _resample(audio: np.ndarray, source_rate: int, target_rate: int) -> np.ndarray:
+        if source_rate == target_rate or audio.size == 0:
+            return audio
+        duration = audio.size / source_rate
+        new_size = max(1, int(duration * target_rate))
+        old_positions = np.linspace(0.0, 1.0, audio.size, endpoint=False)
+        new_positions = np.linspace(0.0, 1.0, new_size, endpoint=False)
+        return np.interp(new_positions, old_positions, audio).astype(np.float32)
+
     def capture(self, seconds: float) -> np.ndarray:
-        """Record a fixed duration and return mono float32 samples."""
+        """Record a fixed duration and return mono float32 at the config sample rate."""
         import sounddevice as sd
 
-        frames = max(1, int(seconds * self.cfg.sample_rate))
         device = None if self.cfg.input_device == "default" else self.cfg.input_device
-        recording = sd.rec(
-            frames,
-            samplerate=self.cfg.sample_rate,
-            channels=1,
-            dtype="float32",
-            device=device,
-        )
-        sd.wait()
-        audio = np.asarray(recording, dtype=np.float32).reshape(-1)
+        sample_rate = self.cfg.sample_rate
+        frames = max(1, int(seconds * sample_rate))
+        try:
+            recording = sd.rec(
+                frames,
+                samplerate=sample_rate,
+                channels=1,
+                dtype="float32",
+                device=device,
+            )
+            sd.wait()
+            audio = np.asarray(recording, dtype=np.float32).reshape(-1)
+        except Exception:
+            info = sd.query_devices(device, "input") if device is not None else sd.query_devices(kind="input")
+            actual_rate = int(info.get("default_samplerate") or sample_rate)
+            frames = max(1, int(seconds * actual_rate))
+            recording = sd.rec(
+                frames,
+                samplerate=actual_rate,
+                channels=1,
+                dtype="float32",
+                device=device,
+            )
+            sd.wait()
+            audio = self._resample(np.asarray(recording, dtype=np.float32).reshape(-1), actual_rate, sample_rate)
         if self.cfg.input_gain != 1.0:
             audio = np.clip(audio * self.cfg.input_gain, -1.0, 1.0)
         return audio
