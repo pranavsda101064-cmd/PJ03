@@ -1,0 +1,247 @@
+{
+  "timestamp": "2026-11-28T00:19:26.733183+00:00",
+  "environment": {
+    "timestamp": "2026-11-28T00:19:26.733206+00:00",
+    "python": "3.13.14 (tags/v3.13.14:fd17997, Jun 10 2026, 13:03:48) [MSC v.1944 64 bit (AMD64)]",
+    "os": {
+      "platform": "Windows-11-10.0.26300-SP0",
+      "system": "Windows",
+      "release": "11",
+      "version": "10.0.26300",
+      "machine": "AMD64"
+    },
+    "cpu": {
+      "processor": "AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD",
+      "physical_cores": 8,
+      "logical_cores": 16,
+      "freq_mhz": 2901.0
+    },
+    "memory": {
+      "total_mb": 32175.1,
+      "available_mb": 18788.8,
+      "percent_used": 41.6
+    },
+    "disk": {
+      "path": "D:\\Hackthon\\pj03",
+      "total_gb": 403.11,
+      "free_gb": 181.46,
+      "used_gb": 221.65
+    },
+    "gpu": {
+      "nvidia_smi": true,
+      "cuda_version": "13.2",
+      "gpus": [
+        {
+          "name": "NVIDIA GeForce RTX 3050 Ti Laptop GPU",
+          "memory_total_mb": 4096.0,
+          "memory_free_mb": 647.0,
+          "driver": "596.36"
+        }
+      ]
+    },
+    "torch": {
+      "installed": true,
+      "version": "2.6.0+cu124",
+      "cuda_available": true,
+      "torch_cuda": "12.4",
+      "device_count": 1
+    },
+    "tensorrt": {
+      "installed": false,
+      "version": null
+    },
+    "jetson": {
+      "nvidia_smi": true,
+      "tegrastats": false,
+      "nvpmodel": false,
+      "jetpack": null,
+      "power_mode": null
+    },
+    "tools": {
+      "nvidia_smi": true,
+      "tegrastats": false,
+      "nvpmodel": false,
+      "ffmpeg": true
+    },
+    "ollama": true
+  },
+  "gpu": {
+    "available": true,
+    "utilization_gpu": 38.0,
+    "memory_used": 3316.0,
+    "memory_total": 4096.0,
+    "temperature_gpu": 47.0,
+    "power_draw": 7.05,
+    "clocks_current_graphics": 525.0,
+    "clocks_current_memory": 810.0
+  },
+  "power": {
+    "nvpmodel": null,
+    "battery": {
+      "percent": 80,
+      "plugged": true
+    }
+  },
+  "vram": {
+    "used_mb": 3316,
+    "total_mb": 4096
+  },
+  "notes": [
+    "Numbers are measured on this machine only.",
+    "Perception stages run on a repeated single still image, so tracking continuity is synthetic.",
+    "Perception end_to_end checks the face every frame for measurement; production throttles face and pose, so live FPS is higher.",
+    "VRAM deltas are measured after unloading models and waiting for release; baseline and used values are in benchmarks.json.",
+    "STT, TTS, and end to end share the CPU with each other in one run, so latencies include some contention.",
+    "End to end brain time is wall clock from speech end to first synthesized reply audio; loudspeaker playback is excluded."
+  ],
+  "perception": {
+    "source": "D:\\Hackthon\\pj03\\tests\\data\\messi5.jpg",
+    "resolution": [
+      548,
+      342
+    ],
+    "detect": {
+      "frames": 10,
+      "mean_ms": 19.26,
+      "min_ms": 16.34,
+      "max_ms": 29.2,
+      "fps": 51.93,
+      "cpu_percent": 28.9,
+      "ram_used_mb": 14726.9,
+      "gpu": {
+        "available": true,
+        "utilization_gpu": 19.0,
+        "memory_used": 3486.0,
+        "memory_total": 4096.0,
+        "temperature_gpu": 49.0,
+        "power_draw": 13.77,
+        "clocks_current_graphics": 1485.0,
+        "clocks_current_memory": 6001.0
+      }
+    },
+    "track": {
+      "frames": 10,
+      "mean_ms": 19.89,
+      "min_ms": 18.65,
+      "max_ms": 22.42,
+      "fps": 50.28,
+      "cpu_percent": 21.1,
+      "ram_used_mb": 14703.2,
+      "gpu": {
+        "available": true,
+        "utilization_gpu": 35.0,
+        "memory_used": 3486.0,
+        "memory_total": 4096.0,
+        "temperature_gpu": 49.0,
+        "power_draw": 18.73,
+        "clocks_current_graphics": 1485.0,
+        "clocks_current_memory": 6001.0
+      }
+    },
+    "face": {
+      "frames": 10,
+      "mean_ms": 39.36,
+      "min_ms": 38.51,
+      "max_ms": 40.12,
+      "fps": 25.4,
+      "cpu_percent": 23.0,
+      "ram_used_mb": 14704.7,
+      "gpu": {
+        "available": true,
+        "utilization_gpu": 16.0,
+        "memory_used": 3485.0,
+        "memory_total": 4096.0,
+        "temperature_gpu": 49.0,
+        "power_draw": 13.45,
+        "clocks_current_graphics": 1485.0,
+        "clocks_current_memory": 6001.0
+      }
+    },
+    "pose": {
+      "frames": 10,
+      "mean_ms": 27.67,
+      "min_ms": 26.05,
+      "max_ms": 29.68,
+      "fps": 36.14,
+      "cpu_percent": 15.6,
+      "ram_used_mb": 14710.2,
+      "gpu": {
+        "available": true,
+        "utilization_gpu": 16.0,
+        "memory_used": 3485.0,
+        "memory_total": 4096.0,
+        "temperature_gpu": 49.0,
+        "power_draw": 13.45,
+        "clocks_current_graphics": 1485.0,
+        "clocks_current_memory": 6001.0
+      }
+    },
+    "end_to_end": {
+      "frames": 10,
+      "mean_ms": 154.81,
+      "min_ms": 151.0,
+      "max_ms": 163.89,
+      "fps": 6.46,
+      "cpu_percent": 22.6,
+      "ram_used_mb": 14725.1,
+      "gpu": {
+        "available": true,
+        "utilization_gpu": 18.0,
+        "memory_used": 3485.0,
+        "memory_total": 4096.0,
+        "temperature_gpu": 49.0,
+        "power_draw": 14.1,
+        "clocks_current_graphics": 1485.0,
+        "clocks_current_memory": 6001.0
+      }
+    },
+    "unique_track_ids": 4,
+    "power": {
+      "nvpmodel": null,
+      "battery": {
+        "percent": 80,
+        "plugged": true
+      }
+    }
+  },
+  "brain": {
+    "text_model": "qwen2.5:3b",
+    "vision_model": "moondream:latest",
+    "ollama_available": true,
+    "llm": {
+      "ttft_s": 0.362,
+      "tokens_per_s": 71.82,
+      "total_s": 0.391
+    },
+    "vram_baseline_mb": 1126,
+    "vram_text_used_mb": 3485,
+    "vram_text_mb": 2359,
+    "vram_vision_used_mb": 3406,
+    "vram_vision_mb": 2279,
+    "vision_answer": "\nA woman with long brown hair and a white hat adorned with blue feathers stands in front of a mirror, gazing at her own reflection.",
+    "swap_text_to_vision_s": 3.588,
+    "swap_vision_to_text_s": 3.07,
+    "stt": {
+      "audio_s": 11.0,
+      "mean_s": 6.01,
+      "real_time_factor": 0.546,
+      "text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+    },
+    "tts": {
+      "audio_s": 2.67,
+      "mean_s": 1.119,
+      "real_time_factor": 0.42
+    },
+    "memory": {
+      "items": 50,
+      "search_mean_ms": 27.82,
+      "search_p95_ms": 33.52
+    },
+    "end_to_end": {
+      "speech_end_to_audio_ready_s": 6.96,
+      "stt_s": 6.01,
+      "llm_ttft_s": 0.508,
+      "note": "wall clock from speech end to first synthesized reply audio, Kokoro playback excluded"
+    }
+  }
+}

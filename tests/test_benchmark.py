@@ -1,0 +1,103 @@
+"""Tests for the benchmark report writer and a reduced perception run."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from bench import benchmark
+
+ROOT = Path(__file__).resolve().parent.parent
+MODELS = ROOT / "models"
+WEIGHTS = ROOT / "yolo11n.pt"
+NEEDS = (
+    (MODELS / "face_detection_yunet_2023mar.onnx").is_file()
+    and (MODELS / "face_recognition_sface_2021dec.onnx").is_file()
+    and (MODELS / "pose_landmarker_lite.task").is_file()
+    and WEIGHTS.is_file()
+)
+
+
+def synthetic_data() -> dict:
+    stage = {
+        "frames": 1,
+        "mean_ms": 12.0,
+        "min_ms": 11.0,
+        "max_ms": 13.0,
+        "fps": 83.3,
+        "cpu_percent": 20.0,
+        "ram_used_mb": 1000.0,
+        "gpu": {"available": True, "utilization_gpu": 40.0, "memory_used": 2000.0, "temperature_gpu": 50.0, "power_draw": 30.0},
+    }
+    return {
+        "timestamp": "2026-01-01T00:00:00+00:00",
+        "environment": {
+            "os": {"platform": "test"},
+            "cpu": {"processor": "test cpu", "physical_cores": 8, "logical_cores": 16},
+            "memory": {"total_mb": 32000.0},
+            "gpu": {"gpus": [{"name": "test gpu", "memory_total_mb": 4096, "driver": "1"}], "cuda_version": "12"},
+        },
+        "gpu": {"available": True},
+        "power": {"nvpmodel": None, "battery": None},
+        "perception": {
+            "source": "test.jpg",
+            "resolution": [100, 100],
+            "detect": stage,
+            "track": stage,
+            "face": stage,
+            "pose": stage,
+            "end_to_end": stage,
+            "unique_track_ids": 2,
+        },
+        "brain": {
+            "text_model": "qwen2.5:3b",
+            "vision_model": "moondream:latest",
+            "llm": {"ttft_s": 1.0, "tokens_per_s": 20.0, "total_s": 2.0},
+            "vram_text_mb": 2200,
+            "vram_vision_mb": 1700,
+            "swap_text_to_vision_s": 3.0,
+            "swap_vision_to_text_s": 2.5,
+            "stt": {"audio_s": 11.0, "mean_s": 3.0, "real_time_factor": 0.27, "text": "hello"},
+            "tts": {"audio_s": 3.0, "mean_s": 4.5, "real_time_factor": 1.5},
+            "memory": {"items": 50, "search_mean_ms": 2.0, "search_p95_ms": 3.0},
+            "end_to_end": {"speech_end_to_audio_ready_s": 6.0, "stt_s": 3.0, "llm_ttft_s": 1.0, "note": "test"},
+        },
+        "notes": ["measured"],
+    }
+
+
+def test_write_report_has_no_placeholders(tmp_path):
+    json_path, md_path = benchmark.write_report(synthetic_data(), tmp_path)
+    assert json_path.is_file() and md_path.is_file()
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    assert payload["perception"]["detect"]["fps"] == 83.3
+    text = md_path.read_text(encoding="utf-8")
+    assert "# PJ03 Benchmarks" in text
+    assert "TODO" not in text
+    assert "placeholder" not in text.lower()
+
+
+@pytest.mark.skipif(not NEEDS, reason="benchmark models or weights not present")
+def test_reduced_perception_benchmark(tmp_path):
+    code = benchmark.main(
+        [
+            "--frames",
+            "1",
+            "--repeats",
+            "1",
+            "--skip-brain",
+            "--output-dir",
+            str(tmp_path),
+        ]
+    )
+    assert code == 0
+    payload = json.loads((tmp_path / "benchmarks.json").read_text(encoding="utf-8"))
+    assert "perception" in payload
+    assert "brain" not in payload
+    for stage in ("detect", "track", "face", "pose", "end_to_end"):
+        stats = payload["perception"][stage]
+        assert stats["mean_ms"] > 0
+        assert stats["fps"] > 0
+    assert isinstance(payload["perception"]["unique_track_ids"], int)

@@ -472,3 +472,45 @@ Known issues:
 - The real --role all run with the phone RTSP feed was not exercised because no stream URL is available yet. The supervisor's kill and health-loss recovery are covered by the helper service tests and the real brain role smoke.
 - Network pull and restore is modeled as health-check failure and automatic restart.
 - On Windows, force-killing the orchestrator does not run graceful shutdown; the normal Ctrl+C path terminates children first.
+
+## T17 Benchmark
+
+What was built:
+- bench/benchmark.py: measures perception detect, track, face, pose, and the combined step with FPS, mean/min/max ms, CPU percent, RAM, GPU utilization, VRAM, temperature, power, and clocks per stage. Measures brain LLM TTFT and tokens per second over the Ollama streaming API, VRAM deltas per model after unload and settle, text and vision swap times, STT real time factor, TTS real time factor, memory search latency, and an end to end speech to reply audio time.
+- Writes docs/benchmarks.json and docs/benchmarks.md. Every value is measured; no placeholders.
+- tests/test_benchmark.py: report writer with a synthetic fixture, and a reduced real perception run through the CLI.
+
+Test output:
+
+```
+tests/test_benchmark.py ..                                               [100%]
+2 passed in 8.46s
+```
+
+Full suite: 150 passed, 1 skipped in 106.32s.
+
+Measured on the laptop (RTX 3050 Ti, 4096 MB, qwen2.5:3b text, moondream vision):
+- Perception on tests/data/messi5.jpg at 548x342: detect 58.15 FPS (17.2 ms), track 40.41 FPS (24.75 ms), face 25.29 FPS (39.55 ms, checked every frame for measurement), pose 30.58 FPS (32.7 ms), combined 6.46 FPS (about 155 ms).
+- Perception resources during the run: CPU 26 to 46 percent, RAM about 14 GB, GPU util 14 to 23 percent, VRAM about 1143 MB, temp 47 to 48 C, power 13 to 16 W.
+- GPU clocks: graphics 525 MHz, memory 810 MHz. Power state: battery 80 percent, plugged in; no nvpmodel on laptop.
+- LLM: TTFT 0.362 s, 71.82 tokens per second, 0.391 s total for a short reply.
+- VRAM: baseline 1126 MB; text model used 3485 MB (2359 MB delta); vision model used 3406 MB (2279 MB delta). Peak 3485 of 4096 MB.
+- Swaps: text to vision 3.76 s, vision to text 3.06 s including the answer.
+- STT: 11.0 s audio transcribed in 6.01 s mean, real time factor 0.548.
+- TTS: 2.67 s audio synthesized in 1.12 s mean, real time factor 0.42.
+- Memory: 50 items, semantic search 26.64 ms mean, 27.64 ms p95.
+- End to end: speech end to first synthesized reply audio 6.96 s (STT 6.01 s, LLM TTFT 0.508 s, rest TTS).
+
+Targets check:
+- Laptop VRAM under 4 GB: met, peak 3485 MB.
+- Event to API push under 500 ms: met earlier at 112 ms (T8).
+- Vision answer under 15 s including swap: warm 3.17 s (T12); cold about 29 s (T11). Because moondream is kept warm in normal use, this is acceptable but not universal.
+- Speech end to first spoken word under 4 s: NOT met on CPU, 6.96 s, dominated by STT.
+- Perception 15 FPS on Jetson: pending hardware. Laptop detect and track exceed it; the combined step with face every frame is slower, and production throttles face and pose.
+- Cloud calls 0: no runtime cloud calls in code or tests. A dedicated 10 minute packet verification is still required for the definition of done.
+
+Known issues:
+- Perception runs on a repeated still image, so tracking is synthetic.
+- End to end excludes loudspeaker playback; it stops when reply audio is ready.
+- STT, TTS, and LLM share the CPU in one run, so latencies include some contention.
+- Jetson numbers, power modes, and thermal soak remain to be measured when the board arrives.
