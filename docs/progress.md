@@ -514,3 +514,40 @@ Known issues:
 - End to end excludes loudspeaker playback; it stops when reply audio is ready.
 - STT, TTS, and LLM share the CPU in one run, so latencies include some contention.
 - Jetson numbers, power modes, and thermal soak remain to be measured when the board arrives.
+
+## T18 Dashboard (Streamlit)
+
+What was built:
+- dashboard/app.py: offline Streamlit dashboard with a health header and four tabs.
+  - Live: annotated snapshot, FPS, latency, tracks, admin presence, track and zone tables. Optional auto refresh through st.fragment run_every; manual refresh otherwise.
+  - Events: newest first timeline with type, time, label, zone, track, detail JSON, and evidence thumbnails.
+  - Memory: semantic search box and k slider calling the brain API.
+  - Benchmarks: headline metrics, perception stage table, brain table, and a download button for benchmarks.json.
+- perception/api.py: GET /evidence/{name} serves JPEG evidence with the bearer token, sandboxed to the evidence directory by pipeline.evidence_file.
+- brain/api.py: GET /memory/search performs a read only, token protected memory search for the dashboard.
+- .streamlit/config.toml: headless, bound to 127.0.0.1:8501, gatherUsageStats false, no CDN or cloud fonts. Streamlit is fully local.
+- pyproject dashboard extra with streamlit, and the all group updated.
+- Tests: test_dashboard.py (helpers, query building, benchmark metrics, AppTest render) plus evidence and memory endpoint tests.
+
+Test output:
+
+```
+tests/test_dashboard.py .........                                        [100%]
+9 passed
+tests/test_api.py ...........                                            [100%]
+tests/test_pipeline.py .....                                             [100%]
+tests/test_brain_api.py ......                                           [100%]
+29 passed in 17.07s
+```
+
+Full suite: 162 passed, 1 skipped in 112.64s.
+
+Real smoke:
+- streamlit 1.67.0 served the dashboard at http://127.0.0.1:8501 with HTTP 200.
+- AppTest rendered the page with no exceptions while perception and brain were offline, showing the intended warnings.
+
+Known issues:
+- The dashboard is a trusted local tool. Memory search is token protected but not admin gated; the evidence endpoint returns JPEGs to any holder of the token.
+- Evidence and snapshots are fetched over the perception API, so the dashboard works from the laptop against a remote Jetson without sharing filesystems.
+- Benchmark tab reads docs/benchmarks.json locally; on a remote dashboard host copy the file or serve it.
+- Streamlit usage analytics are disabled, but a packet level zero cloud audit for the whole system is still a definition of done item.

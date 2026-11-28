@@ -40,6 +40,9 @@ api = [
     "websockets>=12",
     "httpx>=0.27",
 ]
+dashboard = [
+    "streamlit>=1.37",
+]
 dev = [
     "pytest>=8",
     "pytest-timeout>=2",
@@ -63,6 +66,7 @@ all = [
     "websockets>=12",
     "pytest>=8",
     "pytest-timeout>=2",
+    "streamlit>=1.37",
 ]
 
 [tool.setuptools.packages.find]

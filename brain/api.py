@@ -5,7 +5,7 @@ from __future__ import annotations
 import secrets
 from typing import Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 
@@ -70,6 +70,20 @@ def create_app(
     def chat(body: ChatRequest, _: None = Depends(require_token)) -> dict[str, Any]:
         reply = agent.handle(body.text, speak=body.speak)
         return {"reply": reply.text, "tools": reply.tools, "spoken": reply.spoken}
+
+    @app.get("/memory/search")
+    def memory_search(
+        q: str = Query(min_length=1),
+        k: int = Query(default=5, ge=1, le=20),
+        _: None = Depends(require_token),
+    ) -> dict[str, Any]:
+        if memory is None or not hasattr(memory, "search"):
+            raise HTTPException(status_code=503, detail="memory unavailable")
+        try:
+            hits = memory.search(q, k=k)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"memory search failed: {exc}") from exc
+        return {"hits": [hit.model_dump() for hit in hits]}
 
     @app.post("/listen")
     def listen(body: ListenRequest, _: None = Depends(require_token)) -> dict[str, Any]:

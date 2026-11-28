@@ -53,6 +53,13 @@ def create_app(pipeline: Any, auth_token: str) -> FastAPI:
     def get_zones(_: None = Depends(require_token)) -> dict[str, Any]:
         return {"zones": pipeline.get_zones()}
 
+    @app.get("/evidence/{name}")
+    def evidence(name: str, _: None = Depends(require_token)) -> Response:
+        path = pipeline.evidence_file(name)
+        if path is None:
+            raise HTTPException(status_code=404, detail="evidence not found")
+        return Response(content=path.read_bytes(), media_type="image/jpeg")
+
     @app.post("/zones")
     def set_zones(
         zones: dict[str, list[list[float]]] = Body(...),

@@ -6,6 +6,7 @@ import logging
 import threading
 import time
 from collections import deque
+from pathlib import Path
 from typing import Any
 
 import cv2
@@ -151,6 +152,16 @@ class PerceptionPipeline:
         """Replace the current zones."""
         self.events.set_zones(zones)
         return self.events.zones
+
+    def evidence_file(self, name: str) -> Path | None:
+        """Return a safe evidence image path by file name."""
+        base = Path(self.events.evidence_dir)
+        candidate = base / name
+        if candidate.parent != base:
+            return None
+        if candidate.suffix.lower() not in {".jpg", ".jpeg"}:
+            return None
+        return candidate if candidate.is_file() else None
 
     def health(self) -> dict[str, Any]:
         """Return a compact health dict for the API."""

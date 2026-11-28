@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from brain.agent import AgentReply
 from brain.api import create_app
 from brain.hear import HearingResult
-from common.schemas import Transcript
+from common.schemas import MemoryHit, Transcript
 
 
 class FakeAgent:
@@ -41,6 +41,9 @@ class FakePerception:
 class FakeMemory:
     def count(self):
         return 3
+
+    def search(self, query, k=5):
+        return [MemoryHit(id="m1", text=f"hit for {query}", score=0.9, meta={"k": k})]
 
 
 class FakeHearing:
@@ -107,3 +110,12 @@ def test_listen_unavailable():
     client, headers = make_client(hearing=False)
     response = client.post("/listen", json={"seconds": 1.0}, headers=headers)
     assert response.status_code == 503
+
+
+def test_memory_search_endpoint():
+    client, headers = make_client()
+    response = client.get("/memory/search?q=keys&k=3", headers=headers)
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["hits"][0]["text"] == "hit for keys"
+    assert payload["hits"][0]["meta"]["k"] == 3

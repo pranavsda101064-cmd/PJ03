@@ -30,6 +30,7 @@ class FakePipeline:
         )
         self.events = [EVENT]
         self.zones = {"door": DOOR}
+        self.evidence = None
         self._jpeg = cv2.imencode(".jpg", np.zeros((8, 8, 3), dtype=np.uint8))[1].tobytes()
 
     def health(self):
@@ -50,6 +51,11 @@ class FakePipeline:
     def set_zones(self, zones):
         self.zones = dict(zones)
         return self.zones
+
+    def evidence_file(self, name):
+        if self.evidence is not None and name == "ev.jpg":
+            return self.evidence
+        return None
 
 
 def make_client():
@@ -117,3 +123,16 @@ def test_websocket_rejects_bad_token():
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect("/events/stream?token=nope"):
             pass
+
+
+def test_evidence_endpoint(tmp_path):
+    pipeline = FakePipeline()
+    file = tmp_path / "ev.jpg"
+    file.write_bytes(b"\xff\xd8evidence")
+    pipeline.evidence = file
+    client = TestClient(create_app(pipeline, "test-token"))
+    headers = {"Authorization": "Bearer test-token"}
+    response = client.get("/evidence/ev.jpg", headers=headers)
+    assert response.status_code == 200
+    assert response.content[:2] == b"\xff\xd8"
+    assert client.get("/evidence/missing.jpg", headers=headers).status_code == 404

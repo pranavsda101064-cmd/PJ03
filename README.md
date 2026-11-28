@@ -20,3 +20,11 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 .\.venv\Scripts\python.exe -m pytest
 ```
+
+## Dashboard
+
+```
+.\.venv\Scripts\python.exe -m streamlit run dashboard/app.py
+```
+
+Open http://127.0.0.1:8501. Streamlit analytics are disabled in .streamlit/config.toml, so the dashboard makes only local calls to the perception and brain nodes.

@@ -111,3 +111,13 @@ def test_start_and_stop(tmp_path):
     pipeline.stop()
     assert pipeline._thread is not None
     assert not pipeline._thread.is_alive()
+
+
+def test_evidence_file_is_sandboxed(tmp_path):
+    pipeline, _ = build(tmp_path)
+    good = tmp_path / "ev.jpg"
+    good.write_bytes(b"x")
+    assert pipeline.evidence_file("ev.jpg") == good
+    assert pipeline.evidence_file("../ev.jpg") is None
+    assert pipeline.evidence_file("ev.txt") is None
+    assert pipeline.evidence_file("missing.jpg") is None
