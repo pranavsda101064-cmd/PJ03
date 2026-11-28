@@ -282,6 +282,7 @@ class YoloPoseEstimator(_PoseBase):
             imgsz=self.cfg.yolo_imgsz,
             conf=self.cfg.min_confidence,
             classes=[0],
+            device=self.cfg.yolo_device,
             verbose=False,
         )
         if not results:

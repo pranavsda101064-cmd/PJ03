@@ -27,7 +27,7 @@ from common.config import load_brain, load_memory, load_network, load_perception
 from perception.detector import YoloDetector
 from perception.events import EventEngine
 from perception.face import AdminFaceMatcher
-from perception.pose import MediaPipePoseEstimator
+from perception.pose import create_pose_estimator
 from perception.recon import gather_info
 from perception.tracker import UltralyticsByteTrack
 
@@ -121,7 +121,7 @@ def benchmark_perception(source: Path, frames: int) -> dict[str, Any]:
     detector = YoloDetector(cfg.detector)
     tracker = UltralyticsByteTrack(cfg.tracker, cfg.detector)
     face = AdminFaceMatcher(cfg.face)
-    pose = MediaPipePoseEstimator(cfg.pose)
+    pose = create_pose_estimator(cfg.pose)
     height, width = frame.shape[:2]
     person_box = [0.0, 0.0, float(width - 1), float(height - 1)]
 
@@ -152,6 +152,7 @@ def benchmark_perception(source: Path, frames: int) -> dict[str, Any]:
     result = {
         "source": str(source),
         "resolution": [width, height],
+        "pose_backend": cfg.pose.backend,
         "detect": measure(lambda: detector.detect(frame), frames),
         "track": measure(track_step, frames),
         "face": measure(lambda: face.identify(frame, [(1, person_box)]), frames),
@@ -469,7 +470,7 @@ def render_markdown(data: dict[str, Any]) -> str:
 
     perception = data.get("perception")
     if perception:
-        lines += ["## Perception", "", f"Source: {perception.get('source')} at {perception.get('resolution')}", ""]
+        lines += ["## Perception", "", f"Source: {perception.get('source')} at {perception.get('resolution')}", f"Pose backend: {perception.get('pose_backend')}", ""]
         rows = {}
         for stage in ("detect", "track", "face", "pose", "end_to_end"):
             stats = perception.get(stage, {})
@@ -592,6 +593,7 @@ def main(argv: list[str] | None = None) -> int:
         "notes": [
             "Numbers are measured on this machine only.",
             "Perception stages run on a repeated single still image, so tracking continuity is synthetic.",
+            "Pose uses the configured backend, yolo by default, to avoid MediaPipe telemetry.",
             "Perception end_to_end checks the face every frame for measurement; production throttles face and pose, so live FPS is higher.",
             "VRAM deltas are measured after unloading models and waiting for release; baseline and used values are in benchmarks.json.",
             "STT, TTS, and end to end share the CPU with each other in one run, so latencies include some contention.",

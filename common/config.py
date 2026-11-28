@@ -75,6 +75,7 @@ class PoseConfig(BaseModel):
     model_path: str = "models/pose_landmarker_lite.task"
     yolo_weights: str = "yolo11n-pose.pt"
     yolo_imgsz: int = 640
+    yolo_device: str = "cpu"
     min_confidence: float = 0.4
     min_visibility: float = 0.5
     sit_knee_angle: float = 120.0
@@ -149,6 +150,7 @@ class STTConfig(BaseModel):
     max_utterance_s: float = 15.0
     wake_phrase: str | None = None
     yamnet_model: str = "models/yamnet.tflite"
+    yamnet_labels: str = "models/yamnet_class_map.csv"
     yamnet_min_score: float = 0.1
     loud_rms: float = 0.05
     loud_peak: float = 0.6
@@ -183,6 +185,7 @@ class AudioConfig(BaseModel):
     output_device: str | int = "default"
     sample_rate: int = 16000
     chunk_ms: int = 32
+    input_gain: float = 1.0
 
 
 class AgentConfig(BaseModel):

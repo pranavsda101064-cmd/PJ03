@@ -551,3 +551,36 @@ Known issues:
 - Evidence and snapshots are fetched over the perception API, so the dashboard works from the laptop against a remote Jetson without sharing filesystems.
 - Benchmark tab reads docs/benchmarks.json locally; on a remote dashboard host copy the file or serve it.
 - Streamlit usage analytics are disabled, but a packet level zero cloud audit for the whole system is still a definition of done item.
+
+## Post T18 end-to-end test and zero-cloud fixes
+
+Scope: camera ignored, everything else exercised on the laptop. Full report in docs/e2e_test.md.
+
+Results:
+- Full suite after fixes: 165 passed, 2 skipped (webcam absent, optional MediaPipe test disabled).
+- File voice: jfk transcript correct, remember and search_memory tools used, Kokoro real time factor 0.84, real speaker playback.
+- Brain chat with speak true: "Good morning." returned in 6.3 s and played on the speakers.
+- Agent: get_scene_state, list_recent_events, remember, and search_memory worked. set_zone was refused with admin absent and GET /zones stayed empty.
+- Memory survived a brain restart.
+- Dashboard: 4 tabs, live metrics, 0 exceptions. Fixed a mixed type Arrow error in the benchmark table.
+- Recovery: perception child 6772 to 14504, brain child 14960 to 1612. Startup grace fix from T16 held.
+- Idle soak: 304.3 s, 58 health checks, 0 failures.
+- Live microphone: captures near silence on Realtek and ASUS inputs even with 10x gain, and Whisper found no speech at 20x. This is an environment or endpoint mute issue. File voice path passed.
+
+Zero-cloud audit and fixes:
+- A 10 minute audit flagged MediaPipe Tasks native telemetry to www.googleapis.com (110 samples). libmediapipe.dll contains the Google Play Clearcut client and play.googleapis.com/log. There is no disable option in BaseOptions.
+- Fix 1: pose switched to YOLO pose (yolo11n-pose.pt) on CPU via the R2 fallback. YOLO_OFFLINE=1 set in perception/__init__.py. MediaPipe backend remains optional and its real test is gated behind PJ03_TEST_MEDIAPIPE=1.
+- Fix 2: YAMNet switched from MediaPipe AudioClassifier to ai-edge-litert running models/yamnet.tflite directly with models/yamnet_class_map.csv labels.
+- Fix 3: HF offline variables enforced in brain/__init__.py. Benchmark now uses the configured pose backend.
+- Clean 10 minute audit: 600.7 s, 598 samples, 0 non-loopback connections from python, streamlit, or ollama processes.
+- New file perception run: 4 person tracks, 6.8 FPS end to end, camera 9.4 FPS, 8 events.
+- LiteRT YAMNet on white noise: Static, Noise, White noise, Silence.
+- Streamlit server on the new stack: HTTP 200.
+
+Refreshed benchmarks with YOLO pose:
+- Detect 57.09 FPS, track 57.78 FPS, pose 21.55 FPS on CPU, combined 3.28 FPS with face every frame.
+- LLM TTFT 0.35 s, VRAM text 2423 MB delta, vision 2280 MB delta, speech to audio ready 7.27 s.
+
+Remaining:
+- Live microphone needs the owner to check input mute and level.
+- Phone RTSP camera and Jetson hardware remain untested here.

@@ -61,6 +61,12 @@ Environment decisions recorded during setup:
 - Jetson: not in hand yet, develop on laptop.
 - Voice mode: push to talk.
 - TTS voice: af_heart.
+- Vision: moondream:latest is the vision Q&A model because qwen2.5vl:3b fails with "memory layout cannot be allocated" on Ollama 0.20.7 and this 4 GB card. qwen2.5vl:3b stays pulled for a future fix.
+- Pose: YOLO pose (yolo11n-pose.pt) on CPU by default. MediaPipe Tasks ships a Google Clearcut telemetry client in libmediapipe.dll, so MediaPipe is not used at runtime. The MediaPipe backend remains optional and is tested only with PJ03_TEST_MEDIAPIPE=1.
+- Sound events: YAMNet runs directly on ai-edge-litert with models/yamnet.tflite and models/yamnet_class_map.csv, not the MediaPipe AudioClassifier, for the same zero-cloud reason.
+- Offline enforcement: brain/__init__.py sets HF_HUB_OFFLINE, TRANSFORMERS_OFFLINE, and HF_HUB_DISABLE_TELEMETRY. perception/__init__.py sets YOLO_OFFLINE. Streamlit analytics are off in .streamlit/config.toml.
+- Laptop dev networking: network.yaml jetson_url points at http://127.0.0.1:8001 so the brain can reach the local perception node. Change it to the Jetson LAN IP on the board.
+- Audio: audio.input_gain is configurable for quiet microphones.
 
 ## 3. Model stack (chosen)
 

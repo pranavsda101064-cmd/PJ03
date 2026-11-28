@@ -27,6 +27,7 @@ stt:
   max_utterance_s: 15.0
   wake_phrase: null
   yamnet_model: models/yamnet.tflite
+  yamnet_labels: models/yamnet_class_map.csv
   yamnet_min_score: 0.1
   loud_rms: 0.05
   loud_peak: 0.6
@@ -44,6 +45,7 @@ audio:
   output_device: default
   sample_rate: 16000
   chunk_ms: 32
+  input_gain: 1.0
 agent:
   max_tool_calls: 3
 admin:

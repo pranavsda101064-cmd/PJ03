@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import csv
 import logging
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -99,52 +101,79 @@ class SileroVAD:
 
 
 class YamNetClassifier:
-    """YAMNet AudioSet classifier through the MediaPipe AudioClassifier."""
+    """YAMNet AudioSet classifier run directly through LiteRT, no cloud client."""
 
-    def __init__(self, cfg: STTConfig, classifier: Any | None = None) -> None:
+    def __init__(self, cfg: STTConfig, interpreter: Any | None = None) -> None:
         self.cfg = cfg
-        self._classifier = classifier
+        self._interpreter = interpreter
+        self._input: dict[str, Any] | None = None
+        self._output: dict[str, Any] | None = None
+        self._labels: list[str] | None = None
+        self._lock = threading.Lock()
 
     def _ensure(self) -> Any:
-        if self._classifier is None:
-            from mediapipe.tasks import python as mp_python
-            from mediapipe.tasks.python import audio
+        if self._interpreter is None:
+            from ai_edge_litert.interpreter import Interpreter
 
-            options = audio.AudioClassifierOptions(
-                base_options=mp_python.BaseOptions(model_asset_path=str(self.cfg.yamnet_model)),
-                running_mode=audio.RunningMode.AUDIO_CLIPS,
-                max_results=8,
-                score_threshold=self.cfg.yamnet_min_score,
-            )
-            self._classifier = audio.AudioClassifier.create_from_options(options)
-        return self._classifier
+            self._interpreter = Interpreter(model_path=str(self.cfg.yamnet_model))
+            self._interpreter.allocate_tensors()
+            self._input = self._interpreter.get_input_details()[0]
+            self._output = self._interpreter.get_output_details()[0]
+        if self._labels is None:
+            labels: list[str] = []
+            label_path = Path(self.cfg.yamnet_labels)
+            if label_path.is_file():
+                with label_path.open("r", encoding="utf-8", newline="") as handle:
+                    reader = csv.reader(handle)
+                    next(reader, None)
+                    for row in reader:
+                        if len(row) >= 3:
+                            labels.append(row[2])
+            self._labels = labels
+        return self._interpreter
+
+    @staticmethod
+    def _resample(audio: np.ndarray, sample_rate: int, target: int = 16000) -> np.ndarray:
+        if sample_rate == target or audio.size == 0:
+            return audio
+        duration = audio.size / sample_rate
+        new_size = max(1, int(duration * target))
+        old_positions = np.linspace(0.0, 1.0, audio.size, endpoint=False)
+        new_positions = np.linspace(0.0, 1.0, new_size, endpoint=False)
+        return np.interp(new_positions, old_positions, audio).astype(np.float32)
 
     def classify(self, audio: np.ndarray, sample_rate: int) -> list[dict[str, Any]]:
-        """Return YAMNet categories sorted by best score."""
-        from mediapipe.tasks.python.components.containers.audio_data import AudioData
-
-        clip = np.asarray(audio, dtype=np.float32).reshape(-1)
+        """Return YAMNet categories sorted by best score, computed locally."""
+        clip = self._resample(np.asarray(audio, dtype=np.float32).reshape(-1), sample_rate)
         if clip.size == 0:
             return []
-        data = AudioData.create_from_array(clip, sample_rate=sample_rate)
-        results = self._ensure().classify(data)
-        best: dict[str, float] = {}
-        for result in results:
-            for classification in result.classifications:
-                for category in classification.categories:
-                    name = category.category_name or category.display_name
-                    if not name:
-                        continue
-                    best[name] = max(best.get(name, 0.0), float(category.score))
-        return [
-            {"label": label, "score": score}
-            for label, score in sorted(best.items(), key=lambda item: item[1], reverse=True)
-        ]
+        interpreter = self._ensure()
+        assert self._input is not None and self._output is not None
+        window = int(self._input["shape"][0]) or 15600
+        best = np.zeros(int(self._output["shape"][-1]), dtype=np.float32)
+        with self._lock:
+            for start in range(0, max(clip.size, 1), window):
+                chunk = clip[start : start + window]
+                if chunk.size < window:
+                    chunk = np.pad(chunk, (0, window - chunk.size))
+                interpreter.set_tensor(self._input["index"], chunk.reshape(self._input["shape"]).astype(np.float32))
+                interpreter.invoke()
+                scores = interpreter.get_tensor(self._output["index"]).reshape(-1)
+                best = np.maximum(best, scores[: best.size])
+        labels = self._labels or []
+        results: list[dict[str, Any]] = []
+        for index in np.argsort(best)[::-1][:8]:
+            score = float(best[int(index)])
+            if score < self.cfg.yamnet_min_score:
+                continue
+            label = labels[int(index)] if int(index) < len(labels) else str(int(index))
+            results.append({"label": label, "score": score})
+        return results
 
 
 def create_sound_classifier(cfg: STTConfig) -> YamNetClassifier | None:
-    """Create the YAMNet classifier when its model file is present."""
-    if not Path(cfg.yamnet_model).is_file():
+    """Create the YAMNet classifier when its model and labels are present."""
+    if not Path(cfg.yamnet_model).is_file() or not Path(cfg.yamnet_labels).is_file():
         return None
     return YamNetClassifier(cfg)
 
@@ -169,7 +198,10 @@ class MicAudioSource:
             device=device,
         )
         sd.wait()
-        return np.asarray(recording, dtype=np.float32).reshape(-1)
+        audio = np.asarray(recording, dtype=np.float32).reshape(-1)
+        if self.cfg.input_gain != 1.0:
+            audio = np.clip(audio * self.cfg.input_gain, -1.0, 1.0)
+        return audio
 
     def close(self) -> None:
         return

@@ -198,7 +198,7 @@ def live_panel(perception_url: str, token: str, annotated: bool) -> None:
     left, right = st.columns([2, 1])
     with left:
         if image:
-            st.image(image, caption="Live view", use_container_width=True)
+            st.image(image, caption="Live view", width="stretch")
         elif error:
             st.info("No snapshot. Perception may be offline.")
         else:
@@ -215,13 +215,13 @@ def live_panel(perception_url: str, token: str, annotated: bool) -> None:
         st.subheader("Tracks")
         tracks = track_rows(state)
         if tracks:
-            st.dataframe(tracks, hide_index=True, use_container_width=True)
+            st.dataframe(tracks, hide_index=True, width="stretch")
         else:
             st.caption("No tracks.")
         st.subheader("Zones")
         zones = zone_rows(state)
         if zones:
-            st.dataframe(zones, hide_index=True, use_container_width=True)
+            st.dataframe(zones, hide_index=True, width="stretch")
         else:
             st.caption("No zones configured.")
 
@@ -305,21 +305,21 @@ def benchmarks_panel() -> None:
         stats = (data.get("perception") or {}).get(name) or {}
         stages.append({"stage": name, "fps": stats.get("fps"), "mean_ms": stats.get("mean_ms")})
     if stages:
-        st.dataframe(stages, hide_index=True, use_container_width=True)
+        st.dataframe(stages, hide_index=True, width="stretch")
     st.subheader("Brain")
     brain = data.get("brain") or {}
     rows = [
-        {"metric": "Text model", "value": brain.get("text_model")},
-        {"metric": "Vision model", "value": brain.get("vision_model")},
-        {"metric": "STT real time factor", "value": (brain.get("stt") or {}).get("real_time_factor")},
-        {"metric": "TTS real time factor", "value": (brain.get("tts") or {}).get("real_time_factor")},
-        {"metric": "Memory search ms", "value": (brain.get("memory") or {}).get("search_mean_ms")},
+        {"metric": "Text model", "value": str(brain.get("text_model"))},
+        {"metric": "Vision model", "value": str(brain.get("vision_model"))},
+        {"metric": "STT real time factor", "value": str((brain.get("stt") or {}).get("real_time_factor"))},
+        {"metric": "TTS real time factor", "value": str((brain.get("tts") or {}).get("real_time_factor"))},
+        {"metric": "Memory search ms", "value": str((brain.get("memory") or {}).get("search_mean_ms"))},
         {
             "metric": "Speech to audio ready s",
-            "value": (brain.get("end_to_end") or {}).get("speech_end_to_audio_ready_s"),
+            "value": str((brain.get("end_to_end") or {}).get("speech_end_to_audio_ready_s")),
         },
     ]
-    st.dataframe(rows, hide_index=True, use_container_width=True)
+    st.dataframe(rows, hide_index=True, width="stretch")
     st.download_button(
         "Download benchmarks.json",
         json.dumps(data, indent=2),

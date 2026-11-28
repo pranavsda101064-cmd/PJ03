@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -128,7 +129,10 @@ def test_factory_selects_yolo_fallback():
 NEEDS_POSE = POSE_MODEL.is_file() and MESSI.is_file()
 
 
-@pytest.mark.skipif(not NEEDS_POSE, reason="pose model or sample image not present")
+@pytest.mark.skipif(
+    not NEEDS_POSE or os.environ.get("PJ03_TEST_MEDIAPIPE") != "1",
+    reason="optional MediaPipe backend test disabled",
+)
 def test_real_mediapipe_pose_and_timing():
     cfg = PoseConfig(model_path=str(POSE_MODEL), max_hz=1000.0, min_visibility=0.3)
     estimator = MediaPipePoseEstimator(cfg)
@@ -143,3 +147,22 @@ def test_real_mediapipe_pose_and_timing():
     assert result[0].posture in {"standing", "walking", "sitting", "lying"}
     assert result[0].posture != "unknown"
     print("pose_ms", [round(value * 1000, 1) for value in timings])
+
+
+YOLO_POSE = ROOT / "yolo11n-pose.pt"
+
+
+@pytest.mark.skipif(not (YOLO_POSE.is_file() and MESSI.is_file()), reason="yolo pose weights missing")
+def test_real_yolo_pose():
+    cfg = PoseConfig(
+        backend="yolo",
+        yolo_weights=str(YOLO_POSE),
+        yolo_device="cpu",
+        max_hz=1000.0,
+        min_confidence=0.3,
+    )
+    estimator = YoloPoseEstimator(cfg)
+    image = cv2.imread(str(MESSI))
+    result = estimator.estimate(image, [(1, [0, 0, image.shape[1] - 1, image.shape[0] - 1])])
+    assert result
+    assert result[0].posture != "unknown"
