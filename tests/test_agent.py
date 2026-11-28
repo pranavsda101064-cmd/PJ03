@@ -146,6 +146,20 @@ def test_get_scene_state_then_answer():
     assert tool_messages and tool_messages[0]["tool_name"] == "get_scene_state"
 
 
+def test_scene_guard_forces_scene_state_when_model_skips():
+    manager = ScriptedManager(
+        [
+            LLMReply(text="The get_scene_state tool is checking the camera."),
+            LLMReply(text="There are five elephants in front of the camera."),
+        ]
+    )
+    agent, perception, _, _, _ = make_agent(manager)
+    reply = agent.handle("Who is in front of the camera?", speak=False)
+    assert reply.tools == ["get_scene_state"]
+    assert perception.state_calls == 1
+    assert "five elephants" in reply.text.lower()
+
+
 def test_vision_intent_forces_ask_about_view():
     manager = ScriptedManager([LLMReply(text="I cannot see it."), LLMReply(text="A cup is on the desk.")])
     agent, _, vision, _, _ = make_agent(manager)

@@ -37,11 +37,12 @@ def test_perception_config():
     assert cfg.pose.max_hz == 2
     assert "center" in cfg.zones
 
-
 def test_brain_config():
     cfg = load_brain()
     assert cfg.llm.backend == "ollama"
     assert cfg.llm.keep_alive == 60
+    assert cfg.llm.vision_model == "qwen3-vl:8b-instruct"
+    assert cfg.llm.num_ctx == 4096
     assert cfg.tts.voice == "af_heart"
     assert cfg.stt.mode == "push_to_talk"
     assert cfg.audio.input_gain == 10.0

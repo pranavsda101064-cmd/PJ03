@@ -2,15 +2,16 @@ llm:
   backend: ollama
   host: "http://127.0.0.1:11434"
   text_model: "qwen2.5:3b"
-  vision_model: "moondream:latest"
+  vision_model: "qwen3-vl:8b-instruct"
   keep_alive: 60
   vram_budget_gb: 3.6
-  timeout_s: 180.0
+  timeout_s: 300.0
   system_prompt: brain/prompts/system.md
-  max_tokens: 256
+  max_tokens: 128
   temperature: 0.3
+  num_ctx: 4096
 vision:
-  max_side: 640
+  max_side: 512
   cache_s: 5.0
   jpeg_quality: 85
 stt:

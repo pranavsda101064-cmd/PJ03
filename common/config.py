@@ -126,6 +126,7 @@ class LLMConfig(BaseModel):
     system_prompt: str = "brain/prompts/system.md"
     max_tokens: int = 256
     temperature: float = 0.3
+    num_ctx: int = 4096
 
 
 class VisionConfig(BaseModel):

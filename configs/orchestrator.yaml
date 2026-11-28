@@ -33,6 +33,3 @@ roles:
     - name: dashboard
       command: ["-m", "dashboard.server"]
       health_url: "http://127.0.0.1:8501/health"
-    - name: airllm
-      command: ["-m", "brain.airllm_service"]
-      health_url: "http://127.0.0.1:8010/health"

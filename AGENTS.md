@@ -61,7 +61,9 @@ Environment decisions recorded during setup:
 - Jetson: not in hand yet, develop on laptop.
 - Voice mode: push to talk.
 - TTS voice: af_heart.
-- Vision: moondream:latest is the vision Q&A model because qwen2.5vl:3b fails with "memory layout cannot be allocated" on Ollama 0.20.7 and this 4 GB card. qwen2.5vl:3b stays pulled for a future fix.
+- Vision: Ollama qwen3-vl:8b-instruct is the active vision model (Ollama 0.40.19). It uses about 1.5 GB VRAM with the rest offloaded to CPU, so warm answers are 7 to 29 s. moondream and qwen2.5vl:3b remain installed as fallbacks.
+- Agent reliability: deterministic guards force search_memory for past questions, ask_about_view for image/history questions, and get_scene_state for who/what/count questions, and the admin gate returns a fixed refusal. This keeps the smaller text model from hallucinating tool results.
+- AirLLM Qwen3-VL-8B deep mode is experimental and not started by default. brain/airllm_qwen3vl.py has a custom streamer for the Qwen3-VL layout, but the 17.5 GB HF weight download is incomplete on this network.
 - Pose: YOLO pose (yolo11n-pose.pt) on CPU by default. MediaPipe Tasks ships a Google Clearcut telemetry client in libmediapipe.dll, so MediaPipe is not used at runtime. The MediaPipe backend remains optional and is tested only with PJ03_TEST_MEDIAPIPE=1.
 - Sound events: YAMNet runs directly on ai-edge-litert with models/yamnet.tflite and models/yamnet_class_map.csv, not the MediaPipe AudioClassifier, for the same zero-cloud reason.
 - Offline enforcement: brain/__init__.py sets HF_HUB_OFFLINE, TRANSFORMERS_OFFLINE, and HF_HUB_DISABLE_TELEMETRY. perception/__init__.py sets YOLO_OFFLINE. Streamlit analytics are off in .streamlit/config.toml.

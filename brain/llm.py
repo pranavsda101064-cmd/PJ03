@@ -62,6 +62,7 @@ class OllamaBackend(LLMBackend):
             "options": {
                 "num_predict": self.cfg.max_tokens,
                 "temperature": self.cfg.temperature,
+                "num_ctx": self.cfg.num_ctx,
             },
         }
         if tools:

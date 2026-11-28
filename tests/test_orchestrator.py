@@ -65,12 +65,12 @@ def test_load_orchestrator_roles():
     assert cfg.roles["perception"][0].command == ["-m", "perception.main"]
     assert cfg.roles["brain"][0].command == ["-m", "brain.main"]
     assert len(cfg.roles["all"]) == 2
-    assert len(cfg.roles["laptop"]) == 4
+    assert len(cfg.roles["laptop"]) == 3
     names = {service.name for service in cfg.roles["laptop"]}
-    assert names == {"perception", "brain", "dashboard", "airllm"}
-    airllm = next(service for service in cfg.roles["laptop"] if service.name == "airllm")
-    assert airllm.command == ["-m", "brain.airllm_service"]
-    assert airllm.health_url == "http://127.0.0.1:8010/health"
+    assert names == {"perception", "brain", "dashboard"}
+    dashboard = next(service for service in cfg.roles["laptop"] if service.name == "dashboard")
+    assert dashboard.command == ["-m", "dashboard.server"]
+    assert dashboard.health_url == "http://127.0.0.1:8501/health"
     dashboard = next(service for service in cfg.roles["laptop"] if service.name == "dashboard")
     assert dashboard.command == ["-m", "dashboard.server"]
     assert dashboard.health_url == "http://127.0.0.1:8501/health"

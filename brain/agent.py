@@ -257,6 +257,19 @@ class Agent:
         "is there a",
         "is there an",
     )
+    SCENE_CUES = (
+        "who is in front",
+        "who is at the door",
+        "who is in the room",
+        "who is there",
+        "who's there",
+        "is anyone",
+        "is the admin",
+        "admin present",
+        "what is happening",
+        "what is in front",
+        "how many",
+    )
 
     @classmethod
     def _memory_intent(cls, text: str) -> bool:
@@ -269,6 +282,11 @@ class Agent:
     def _vision_intent(cls, text: str) -> bool:
         lowered = text.lower()
         return any(cue in lowered for cue in cls.VISION_CUES)
+
+    @classmethod
+    def _scene_intent(cls, text: str) -> bool:
+        lowered = text.lower()
+        return any(cue in lowered for cue in cls.SCENE_CUES)
 
     @staticmethod
     def _time_hint(text: str) -> str | None:
@@ -410,6 +428,31 @@ class Agent:
                     {"role": "user", "content": "Vision is unavailable. Answer directly and say you cannot see it."}
                 )
                 continue
+            force_scene = (
+                remaining > 0
+                and self._scene_intent(user_text)
+                and not any(
+                    call.name in {"get_scene_state", "ask_about_view", "search_memory"} for call in executed
+                )
+                and (not calls or calls[0].name != "get_scene_state")
+            )
+            if force_scene:
+                call = ToolCall(name="get_scene_state", arguments={})
+                result = self._execute(call, self._parse(call))
+                executed.append(call)
+                if result and not result.startswith("error:"):
+                    messages.append(
+                        {
+                            "role": "assistant",
+                            "content": reply.text,
+                            "tool_calls": [{"function": {"name": call.name, "arguments": call.arguments}}],
+                        }
+                    )
+                    messages.append({"role": "tool", "content": result, "tool_name": call.name})
+                    messages.append(
+                        {"role": "user", "content": "Answer the user using the scene state in one or two short sentences."}
+                    )
+                    continue
             if not calls:
                 return self._finish(reply.text, executed, user_text, speak, iterations)
             calls = reply.tool_calls[:remaining]

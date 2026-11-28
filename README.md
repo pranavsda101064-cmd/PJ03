@@ -67,9 +67,11 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-## Deep vision (AirLLM Qwen3-VL 8B)
+## Deep vision (AirLLM Qwen3-VL 8B, experimental)
 
-AirLLM can stream Qwen3-VL-8B layer by layer on the 4 GB card. It is slower than the fast vision path, so it is a per-question Deep mode.
+Status: experimental and not started by default. The active vision model is Ollama `qwen3-vl:8b-instruct`. This section is for the optional AirLLM path once its weights are fully downloaded.
+
+AirLLM can stream Qwen3-VL-8B layer by layer on the 4 GB card. It is slower than the fast vision path.
 
 Setup:
 ```
@@ -77,12 +79,11 @@ Setup:
 huggingface-cli download Qwen/Qwen3-VL-8B-Instruct --local-dir D:\HuggingFace\Qwen3-VL-8B-Instruct
 ```
 
-Config is in configs/airllm.yaml: model path, layer shard path on D:, image size, token limits, and timeout. The laptop orchestrator starts the AirLLM service on 127.0.0.1:8010. In Chat, tick Deep before sending. The answer shows load time, generation time, and peak VRAM.
-
-The current download on this laptop is incomplete (8.79 GB of about 17.5 GB) because the local connection is about 1 MB/s and the CDN stalls. Until the safetensors files are complete, Deep returns a clear "weights incomplete" error. Normal chat and the fast vision path keep working. AirLLM is disk-bound: expect seconds per token even after the download finishes.
+Config is in configs/airllm.yaml. You can run `python -m brain.airllm_service` manually and use the `/api/deep` endpoint. The download on this laptop is incomplete (8.79 GB of about 17.5 GB), so AirLLM cannot answer yet.
 
 ## Notes
 
 - No camera is detected by Windows on this laptop. Perception uses `data/evidence/laptop_camera.mp4` as an interim source. When a webcam is available, set `camera.type: webcam` and `camera.index: 0` in configs/perception.yaml.
 - The detector runs on CPU (`detector.device: cpu`) so Ollama keeps the 4 GB VRAM. All COCO classes are enabled so arbitrary uploads such as animals are detected.
 - The microphone endpoints are present but currently capture near silence. Use audio_check and the Windows sound settings to unmute and raise the input level.
+- Vision uses Ollama `qwen3-vl:8b-instruct` (about 6.2 GB). On the 4 GB card Ollama offloads some layers to CPU, so answers are slower but more capable than moondream. Ollama must be 0.12.7 or newer.

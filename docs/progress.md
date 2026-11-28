@@ -663,6 +663,35 @@ Remaining:
 - If AirLLM is too slow on Windows, the fallback is AirLLM Qwen3.8-27B (explicit support) or Ollama qwen3-vl:8b with CPU offload.
 - The current Deep button is intentionally visible but not functional until weights are complete.
 
+## Qwen3-VL 8B vision upgrade
+
+What was done:
+- Upgraded Ollama from 0.20.7 to 0.40.19 because 0.20.7 rejects the Qwen3-VL model.
+- Pulled qwen3-vl:8b-instruct (6.2 GB).
+- Set brain.yaml vision_model to qwen3-vl:8b-instruct, max_side 512, num_ctx 4096, max_tokens 128, timeout 300 s, keep_alive 60.
+- Added scene-intent guard so who/what/count questions deterministically call get_scene_state instead of trusting the text model to choose tools.
+- Removed the AirLLM service from the laptop role and hid the Deep controls until its weights are complete. AirLLM code and config remain experimental.
+
+Measured live on the elephant video:
+- "Who is in front of the camera?": 6.34 s, get_scene_state, correctly mentions the elephant and no admin.
+- "How many elephants are there?": 1.41 s, get_scene_state, answered from tracks.
+- "What color is the elephant?": 17.28 s, ask_about_view, "Gray." (correct).
+- "What is in the image?": 29.3 s, ask_about_view, accurate herd description with calves.
+- "What is happening in front of the camera?": 8.6 s, get_scene_state.
+- "Remember that the spare battery is in the drawer.": 14.33 s, remember.
+- "Where is the spare battery?": 0.84 s, correct from conversation context.
+- Final restart check: color "Gray." in 16.8 s.
+- Ollama reports the 8B model at 6.3 GB total with 1.5 GB in VRAM and the rest on CPU.
+
+Full suite: 187 passed, 2 skipped in 126.58 s.
+
+Known issues:
+- The 8B vision model is strong but slow on 4 GB: 7 to 29 s warm, longer on first load.
+- CPU offload uses system RAM heavily while the model is resident.
+- Ollama 0.40.19 prints an MLX compile warning on this Windows machine, but inference works.
+- AirLLM Qwen3-VL weights remain incomplete at 8.79 GB of 17.5 GB due to the local network.
+- Microphone and webcam hardware limits are unchanged.
+
 ## Media ingest and chat
 
 What was added:
