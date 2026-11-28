@@ -45,6 +45,11 @@ Push to talk:
 .\.venv\Scripts\python.exe scripts\talk.py --seconds 6
 ```
 
+Text question:
+```
+.\.venv\Scripts\python.exe scripts\ask.py "What is in the image?"
+```
+
 Microphone check:
 ```
 .\.venv\Scripts\python.exe scripts\audio_check.py --all
