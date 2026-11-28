@@ -380,3 +380,33 @@ Known issues:
 - Deletes are tombstones; vectors stay in the FAISS index until a rebuild. Search filters them out.
 - FAISS Flat is used because the corpus is far below 100k vectors. IVF is unnecessary here.
 - The BGE model is downloaded to the HF cache at setup and is not committed.
+
+## T14 Agent (tool calling)
+
+What was built:
+- brain/agent.py: Agent over ModelManager with seven tools: get_scene_state, ask_about_view, search_memory, remember, list_recent_events, set_zone, and speak. Tool specs are generated from pydantic argument models, and every call is validated before execution.
+- Loop rules: on a malformed call, retry once with a correction, then answer without tools. A hard cap of agent.max_tool_calls (3) is enforced. No infinite loops; the loop has a bounded iteration count and a forced final answer at the cap.
+- PerceptionClient reads /state, /events, and /zones and merges then posts zones with the bearer token on every request.
+- A gate hook runs before sensitive tools (set_zone); T15 implements the actual admin gate.
+- Memory reliability guard: for clear past-time or do-you-remember phrases, if Qwen answers without a tool or emits a malformed search_memory, the agent runs search_memory with the user text and the parsed time range before answering. This prevents invented memories.
+- tests/test_agent.py.
+
+Test output:
+
+```
+tests/test_agent.py .................                                     [100%]
+18 passed in 39.04s
+routing_accuracy 1.0 hits 20 of 20
+```
+
+Full suite: 124 passed, 1 skipped in 91.36s.
+
+Acceptance checks:
+- 20 scripted prompts covering all seven tools routed to the correct tool 20 of 20 times (100 percent, target 85 percent).
+- Deterministic tests cover direct answers, each tool, the three call cap, malformed retry once, malformed twice fallback, unknown tool, gate refusal and allow, zone merge with auth, and an endless tool loop that still terminates.
+- No turn exceeded 3 tool calls.
+
+Known issues:
+- Without the memory guard, Qwen2.5:3b routed memory questions correctly only 80 to 90 percent of the time and sometimes answered without checking. The guard makes memory reads deterministic.
+- Tool selection used the real qwen2.5:3b with temperature 0 and keep_alive 60 for the routing run.
+- set_zone replaces zones by merging with the current server zones; admin enforcement arrives in T15.
