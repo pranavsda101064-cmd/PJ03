@@ -130,11 +130,15 @@ class PerceptionClient:
             headers=self._headers,
         )
 
-    def state_summary(self) -> str:
-        """Return a short human readable scene summary."""
+    def state(self) -> dict[str, Any]:
+        """Return the raw perception state."""
         response = self._client.get("/state", headers=self._headers)
         response.raise_for_status()
-        state = response.json()
+        return response.json()
+
+    def state_summary(self) -> str:
+        """Return a short human readable scene summary."""
+        state = self.state()
         tracks = state.get("tracks", [])
         zones = state.get("zones", {})
         labels = sorted({str(track.get("label")) for track in tracks if track.get("label")})

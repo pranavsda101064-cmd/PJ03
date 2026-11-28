@@ -46,3 +46,6 @@ audio:
   chunk_ms: 32
 agent:
   max_tool_calls: 3
+admin:
+  max_state_age_s: 2.0
+  sensitive_tools: [set_zone, delete_memory, change_config, show_evidence, expose_evidence]

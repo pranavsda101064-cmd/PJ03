@@ -191,6 +191,21 @@ class AgentConfig(BaseModel):
     max_tool_calls: int = 3
 
 
+class AdminConfig(BaseModel):
+    """Admin gate settings for sensitive tools."""
+
+    max_state_age_s: float = 2.0
+    sensitive_tools: list[str] = Field(
+        default_factory=lambda: [
+            "set_zone",
+            "delete_memory",
+            "change_config",
+            "show_evidence",
+            "expose_evidence",
+        ]
+    )
+
+
 class BrainConfig(BaseModel):
     """Full brain node configuration."""
 
@@ -200,6 +215,7 @@ class BrainConfig(BaseModel):
     tts: TTSConfig
     audio: AudioConfig
     agent: AgentConfig
+    admin: AdminConfig = Field(default_factory=AdminConfig)
 
 
 class EmbedConfig(BaseModel):

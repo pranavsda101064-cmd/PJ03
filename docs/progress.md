@@ -410,3 +410,34 @@ Known issues:
 - Without the memory guard, Qwen2.5:3b routed memory questions correctly only 80 to 90 percent of the time and sometimes answered without checking. The guard makes memory reads deterministic.
 - Tool selection used the real qwen2.5:3b with temperature 0 and keep_alive 60 for the routing run.
 - set_zone replaces zones by merging with the current server zones; admin enforcement arrives in T15.
+
+## T15 Admin gate
+
+What was built:
+- brain/admin_gate.py: AdminGate evaluates sensitive tools against a fresh perception state. Sensitive tools are configured in brain.yaml (set_zone, delete_memory, change_config, show_evidence, expose_evidence).
+- Allow requires: state fetched at decision time, state age within max_state_age_s (2 s default), admin_present true, and at least one person track in front of the camera. It denies by default when the state is unavailable, invalid, stale, or when the admin is not present. Every decision is logged with the tool, allowed flag, reason, and state age, and kept in a decisions list.
+- PerceptionClient.state added so the gate reads raw /state. The Agent gate hook from T14 calls AdminGate.allow.
+- Config: admin section with max_state_age_s and sensitive_tools.
+- tests/test_admin_gate.py.
+
+Test output:
+
+```
+tests/test_admin_gate.py ...........                                     [100%]
+11 passed in 0.59s
+```
+
+Full suite: 135 passed, 1 skipped in 82.86s.
+
+Acceptance checks:
+- With the admin present and a fresh state, set_zone executed.
+- With an unknown person only, the same request was refused; the tool result carried "refused".
+- With a stale state (face feed dropped), the request was denied.
+- State provider error denied by default.
+- Non-sensitive tools are always allowed.
+- Agent integration and PerceptionClient state fetch with auth are covered.
+
+Known issues:
+- State exposes aggregate admin_present, not per-track admin. The gate therefore requires admin_present plus a live person track, not a specific track identity.
+- No liveness detection (R5). A photo of the admin can still satisfy the gate.
+- Sensitive tool names for evidence and config are prepared but those tools do not exist yet.
