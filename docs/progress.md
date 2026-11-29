@@ -709,3 +709,91 @@ Verified live:
 - Follow-up "What color is his shirt?" used ask_about_view and answered red, blue, and yellow.
 - Switched to the bus video, 3 tracks at 8 FPS, then restored the sample clip.
 - Source switch and restore both returned the new source settings without errors.
+
+## Trained detector and species classifier
+
+What was added:
+- Downloaded official COCO 2017 validation images and train/val annotations.
+- Downloaded the official COCO annotation archive. The COCO image host had a certificate hostname mismatch on this network, so the official endpoint was fetched with certificate verification bypassed.
+- Built a 13-class detector dataset from COCO boxes: person, elephant, cow, tiger, lion, deer, dog, cat, bear, zebra, giraffe, horse, sheep.
+- Added an Open Images V7/V6 boxed subset with official CVDF images: tiger, lion, deer, person, elephant, cow, dog, cat, bear, zebra, giraffe, horse, sheep.
+- Final detector dataset: 7,305 train images, 1,196 validation images, 166 held-out test images. Train boxes per class: person 10,382, elephant 961, cow 1,893, tiger 471, lion 549, deer 693, dog 440, cat 493, bear 482, zebra 1,005, giraffe 811, horse 828, sheep 1,490.
+- Extracted the owner-provided elephant and 90-animal classification zips into data/datasets/raw.
+- Built a 92-class classifier dataset: 90 animal classes plus african_elephant and asian_elephant. Split: 4,494 train, 936 validation, 998 test.
+- Trained YOLO11n-cls for 20 epochs at 224 with batch 32 on the 4 GB GPU.
+- Trained YOLO11n detector for 10 epochs at 640 with batch 4, then resumed the interrupted run to completion.
+- Added perception/classifier.py and wired it into the live pipeline. Species results are cached per track so they persist between classification frames.
+- Updated configs/perception.yaml to use models/detector_v2_best.pt and enable the classifier.
+- Updated the dashboard track table to show species.
+
+Measured results:
+- Classifier test split, 998 images, 92 classes: top-1 0.8387, top-5 0.9749.
+- Expanded detector validation split, 1,196 images, 3,184 instances: mAP50 0.6727, mAP50-95 0.5220.
+- Expanded detector test split, 166 images, 634 instances: mAP50 0.6919, mAP50-95 0.4803.
+- Detector test per class mAP50: person 0.588, elephant 0.967, cow 0.589, dog 0.627, cat 0.585, bear 1.000, zebra 0.515, giraffe 0.982, horse 0.620, sheep 0.446.
+- Detector validation rare classes: tiger mAP50 0.813, lion 0.748, deer 0.711.
+- Live tiger image check: 1 tiger track at 0.866 detector confidence, species tiger at 0.832 classifier confidence, 9.09 FPS on CPU.
+- Full non-live suite after integration: all collected tests passed, 2 skipped.
+
+Artifacts:
+- models/detector_v2_best.pt
+- models/classifier_animals92.pt
+- docs/detector_metrics.json
+- docs/detector_rare_metrics.json
+- docs/classifier_metrics.json
+- data/datasets/detector_coco/data.yaml
+- data/datasets/openimages/manifest.json
+- data/datasets/classifier/manifest.json
+
+Known issues:
+- Overall detector mAP50 is 0.692 on the small held-out test split, so it is not 90 percent yet.
+- Sheep, cow, zebra, and person are the weakest classes on the held-out test split.
+- Tiger, lion, and deer now have real boxes and measured validation results, but the held-out test split has no rare-class images. They still need a dedicated held-out rare-species test.
+- 470 Open Images training image downloads failed with connection resets or timeouts and were skipped. Rerunning the downloader fills them in.
+- 60 classifier images per class is small. Top-1 is 0.839, not 0.90.
+- The 4 GB GPU cannot train a VLM. Fine-tuning a VLM still requires a 16 to 24 GB GPU.
+- The classifier runs on CPU to preserve VRAM for the VLM.
+
+## Command center UI and deep vision
+
+What was changed:
+- Rebuilt the dashboard as a compact command center with a full-width live stage, overlay source and live badges, metric strip, cleaner tables, split Analyze view, assistant panel, quick prompts, and responsive layouts.
+- Added a Deep 8B button to the assistant panel. It calls dashboard POST /api/deep.
+- Added brain POST /deep with a deep vision role for qwen3-vl:8b-instruct.
+- Dashboard deep flow tries AirLLM first, then falls back to Ollama deep, then to the 3B vision model.
+- Hardened /api/health with a 5 second timeout, one retry, per-service errors, checked_at, and a degraded state instead of treating one slow call as fully down.
+- Kept all existing element IDs so the existing dashboard JavaScript and tests continue to work.
+
+Deep vision measurements:
+- AirLLM is not runnable yet. D:\HuggingFace\Qwen3-VL-8B-Instruct has config, tokenizer, and index files but no safetensors shards. D:\airllm-shards\qwen3-vl-8b is empty.
+- Ollama Qwen3-VL 8B at 20 GPU layers and 8192 context hit CUDA OOM on KV cache.
+- Ollama Qwen3-VL 8B at 16 GPU layers and 4096 context returned empty responses or OOM.
+- The deep endpoint therefore returned the 3B fallback in 22.0 s, not 8B.
+- This is a 4 GB hardware limit, not a missing code path. AirLLM needs the full weights and will be slower than Ollama, not faster, because it streams layers from disk.
+
+Verified live:
+- UI contains the Deep 8B button, dropzone, voice button, and new command-center layout.
+- Health reports ok, brain ok, ollama true, AirLLM ok.
+- Tiger source: 1 track, label tiger, species tiger, detector 0.866, species 0.832, 9.46 FPS on CPU.
+- Full non-live suite passes, 2 skipped.
+
+## Qwen3-VL 8B as the main vision model
+
+What changed:
+- Set brain.yaml vision_model and deep_vision_model to qwen3-vl:8b-instruct.
+- Set vision_num_gpu and deep_vision_num_gpu to 0 so the 8B model runs on CPU and fits the 4 GB laptop.
+- Reduced vision context to 2048, image side to 320, temporal frames to 2, and temporal panel side to 192.
+- Added AirLLM to the supervised laptop role on 127.0.0.1:8010.
+- AirLLM /health now reports weights_ready separately from service health.
+- Dashboard health and UI now show an AirLLM chip: ready, no weights, or down.
+- Deep flow tries AirLLM, then Ollama 8B on CPU, then 3B fallback.
+
+Measured:
+- Direct Ollama Qwen3-VL 8B on CPU, 2048 context: 86.8 s for 64 tokens on a test image.
+- Deep endpoint through the full brain stack: 200 OK in 99.5 s total, 97.9 s model time, model qwen3-vl:8b-instruct, backend ollama-deep.
+- AirLLM remains unavailable because the safetensors shards are incomplete. One shard is partial and the other three are zero length. AirLLM readiness is now validated by parsing each safetensors header, so it correctly reports weights_ready=false.
+- The 8B CPU path is much slower than 3B, but it is now the main vision model as requested.
+
+Current live state:
+- perception 8001, brain 8002, AirLLM 8010, dashboard 8501.
+- UI health ok, AirLLM chip shows no weights until the download is completed.

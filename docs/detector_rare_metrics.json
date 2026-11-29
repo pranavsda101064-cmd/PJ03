@@ -1,0 +1,153 @@
+{
+  "weights": "models\\detector_v2_best.pt",
+  "data": "data\\datasets\\detector_coco\\data.yaml",
+  "split": "val",
+  "mAP50": 0.6734751034132527,
+  "mAP50-95": 0.5217228438089344,
+  "per_class": [
+    {
+      "Class": "person",
+      "Images": 493,
+      "Instances": 1901,
+      "Box-P": 0.73396,
+      "Box-R": 0.45714,
+      "Box-F1": 0.56338,
+      "mAP50": 0.57324,
+      "mAP75": 0.38951,
+      "mAP50-95": 0.36864
+    },
+    {
+      "Class": "elephant",
+      "Images": 42,
+      "Instances": 82,
+      "Box-P": 0.68219,
+      "Box-R": 0.7561,
+      "Box-F1": 0.71724,
+      "mAP50": 0.71982,
+      "mAP75": 0.54857,
+      "mAP50-95": 0.52647
+    },
+    {
+      "Class": "cow",
+      "Images": 93,
+      "Instances": 211,
+      "Box-P": 0.60574,
+      "Box-R": 0.48787,
+      "Box-F1": 0.54046,
+      "mAP50": 0.47093,
+      "mAP75": 0.36228,
+      "mAP50-95": 0.34685
+    },
+    {
+      "Class": "tiger",
+      "Images": 19,
+      "Instances": 23,
+      "Box-P": 0.86005,
+      "Box-R": 0.69565,
+      "Box-F1": 0.76916,
+      "mAP50": 0.81336,
+      "mAP75": 0.7264,
+      "mAP50-95": 0.64654
+    },
+    {
+      "Class": "lion",
+      "Images": 57,
+      "Instances": 65,
+      "Box-P": 0.76641,
+      "Box-R": 0.7067,
+      "Box-F1": 0.73534,
+      "mAP50": 0.74754,
+      "mAP75": 0.66932,
+      "mAP50-95": 0.59571
+    },
+    {
+      "Class": "deer",
+      "Images": 80,
+      "Instances": 128,
+      "Box-P": 0.77577,
+      "Box-R": 0.63281,
+      "Box-F1": 0.69704,
+      "mAP50": 0.71139,
+      "mAP75": 0.62785,
+      "mAP50-95": 0.57214
+    },
+    {
+      "Class": "dog",
+      "Images": 111,
+      "Instances": 137,
+      "Box-P": 0.81749,
+      "Box-R": 0.45773,
+      "Box-F1": 0.58687,
+      "mAP50": 0.6645,
+      "mAP75": 0.58899,
+      "mAP50-95": 0.52649
+    },
+    {
+      "Class": "cat",
+      "Images": 108,
+      "Instances": 124,
+      "Box-P": 0.82794,
+      "Box-R": 0.65323,
+      "Box-F1": 0.73028,
+      "mAP50": 0.7348,
+      "mAP75": 0.62502,
+      "mAP50-95": 0.56703
+    },
+    {
+      "Class": "bear",
+      "Images": 28,
+      "Instances": 30,
+      "Box-P": 0.59113,
+      "Box-R": 0.63333,
+      "Box-F1": 0.61151,
+      "mAP50": 0.65654,
+      "mAP75": 0.58581,
+      "mAP50-95": 0.54901
+    },
+    {
+      "Class": "zebra",
+      "Images": 37,
+      "Instances": 72,
+      "Box-P": 0.80486,
+      "Box-R": 0.68747,
+      "Box-F1": 0.74155,
+      "mAP50": 0.76718,
+      "mAP75": 0.67702,
+      "mAP50-95": 0.62182
+    },
+    {
+      "Class": "giraffe",
+      "Images": 36,
+      "Instances": 63,
+      "Box-P": 0.89805,
+      "Box-R": 0.85714,
+      "Box-F1": 0.87712,
+      "mAP50": 0.90974,
+      "mAP75": 0.82476,
+      "mAP50-95": 0.74529
+    },
+    {
+      "Class": "horse",
+      "Images": 99,
+      "Instances": 166,
+      "Box-P": 0.70431,
+      "Box-R": 0.60843,
+      "Box-F1": 0.65287,
+      "mAP50": 0.64199,
+      "mAP75": 0.52024,
+      "mAP50-95": 0.47679
+    },
+    {
+      "Class": "sheep",
+      "Images": 72,
+      "Instances": 182,
+      "Box-P": 0.33215,
+      "Box-R": 0.47802,
+      "Box-F1": 0.39195,
+      "mAP50": 0.34416,
+      "mAP75": 0.25908,
+      "mAP50-95": 0.23961
+    }
+  ],
+  "confusion_matrix": "D:\\Hackthon\\pj03\\runs\\detect\\val-8\\confusion_matrix_normalized.png"
+}

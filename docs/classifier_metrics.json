@@ -1,0 +1,8 @@
+{
+  "model": "yolo11n-cls.pt",
+  "data": "data\\datasets\\classifier",
+  "split": "test",
+  "top1": 0.8386773467063904,
+  "top5": 0.9749498963356018,
+  "classes": 92
+}
