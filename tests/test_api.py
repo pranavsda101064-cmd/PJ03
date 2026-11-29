@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import time
 
 import cv2
@@ -10,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from common.schemas import Event, State, Track, ZoneSummary
+from common.schemas import Event, FrameSample, JobStatus, SceneReport, State, Track, ZoneSummary
 from perception.api import create_app
 
 DOOR = [[0.4, 0.4], [0.6, 0.4], [0.6, 0.6], [0.4, 0.6]]
@@ -42,6 +43,13 @@ class FakePipeline:
 
     def snapshot(self, annotated=False):
         return self._jpeg
+
+    def frame_samples(self, count=6, span_s=6.0, annotated=False):
+        encoded = base64.b64encode(self._jpeg).decode("ascii")
+        return [
+            FrameSample(ts=float(index), image_base64=encoded, width=8, height=8)
+            for index in range(min(count, 2))
+        ]
 
     def get_events(self, since=0.0, limit=100):
         return [event for event in self.events if event.ts > since][-limit:]
@@ -160,3 +168,105 @@ def test_source_get_and_post():
     assert changed.json()["source"]["type"] == "rtsp"
     invalid = client.post("/source", json={"type": "bogus"}, headers=headers)
     assert invalid.status_code == 422
+
+
+class FakeJobManager:
+    def __init__(self, job, report, video, thumb, report_file):
+        self.job = job
+        self.report = report
+        self.video = video
+        self.thumb = thumb
+        self.report_file = report_file
+        self.submitted = None
+
+    def submit(self, path, kind=None):
+        if kind == "audio":
+            raise ValueError("kind must be image or video")
+        self.submitted = (path, kind)
+        return self.job
+
+    def get(self, job_id):
+        return self.job if job_id == self.job.id else None
+
+    def list(self):
+        return [self.job]
+
+    def cancel(self, job_id):
+        return job_id == self.job.id
+
+    def file(self, job_id, name):
+        if job_id != self.job.id:
+            return None
+        return {"video": self.video, "thumb": self.thumb, "report": self.report_file}.get(name)
+
+    def latest_report(self):
+        return self.report
+
+
+def make_jobs_client(tmp_path):
+    report = SceneReport(id="j1", kind="video", frames=2, summary="two frames")
+    video = tmp_path / "annotated.mp4"
+    video.write_bytes(b"\x00\x00\x00\x18ftypmp42")
+    thumb = tmp_path / "thumb.jpg"
+    thumb.write_bytes(b"\xff\xd8thumb")
+    report_file = tmp_path / "report.json"
+    report_file.write_text('{"id": "j1"}', encoding="utf-8")
+    job = JobStatus(
+        id="j1",
+        kind="video",
+        path=str(tmp_path / "clip.mp4"),
+        status="done",
+        progress=1.0,
+        report=report,
+        annotated_path=str(video),
+        thumbnail_path=str(thumb),
+    )
+    manager = FakeJobManager(job, report, video, thumb, report_file)
+    app = create_app(FakePipeline(), "test-token", jobs=manager)
+    client = TestClient(app)
+    return client, {"Authorization": "Bearer test-token"}, manager
+
+
+def test_frames_endpoint():
+    client, headers = make_client()
+    response = client.get("/frames?count=2&span_s=6", headers=headers)
+    assert response.status_code == 200
+    frames = response.json()["frames"]
+    assert len(frames) == 2
+    assert base64.b64decode(frames[0]["image_base64"])[:2] == b"\xff\xd8"
+    assert client.get("/frames").status_code == 401
+
+
+def test_jobs_endpoints(tmp_path):
+    client, headers, manager = make_jobs_client(tmp_path)
+    listed = client.get("/jobs", headers=headers)
+    assert listed.status_code == 200
+    assert listed.json()[0]["id"] == "j1"
+    single = client.get("/jobs/j1", headers=headers)
+    assert single.status_code == 200
+    assert single.json()["status"] == "done"
+    assert client.get("/jobs/missing", headers=headers).status_code == 404
+    report = client.get("/jobs/j1/report", headers=headers)
+    assert report.status_code == 200
+    assert report.json()["id"] == "j1"
+    video = client.get("/jobs/j1/video", headers=headers)
+    assert video.status_code == 200
+    assert video.headers["content-type"].startswith("video/mp4")
+    thumb = client.get("/jobs/j1/thumb", headers=headers)
+    assert thumb.status_code == 200
+    assert thumb.headers["content-type"] == "image/jpeg"
+    assert client.get("/jobs/j1/video").status_code == 401
+
+
+def test_jobs_submit_and_cancel(tmp_path):
+    client, headers, manager = make_jobs_client(tmp_path)
+    submitted = client.post("/jobs", json={"path": str(tmp_path / "clip.mp4")}, headers=headers)
+    assert submitted.status_code == 200
+    assert submitted.json()["id"] == "j1"
+    assert manager.submitted == (str(tmp_path / "clip.mp4"), None)
+    bad = client.post("/jobs", json={"path": "x", "kind": "audio"}, headers=headers)
+    assert bad.status_code == 422
+    cancelled = client.post("/jobs/j1/cancel", headers=headers)
+    assert cancelled.status_code == 200
+    assert cancelled.json() == {"cancelled": True}
+    assert client.post("/jobs/missing/cancel", headers=headers).status_code == 404

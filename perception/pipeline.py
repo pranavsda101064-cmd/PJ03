@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import logging
 import threading
 import time
@@ -13,15 +14,39 @@ import cv2
 import numpy as np
 
 from common.config import CameraConfig, NetworkConfig, PerceptionConfig
-from common.schemas import Event, FaceResult, PoseResult, State, Track, ZoneSummary
+from common.schemas import Event, FaceResult, FrameSample, PoseResult, State, Track, ZoneSummary
 from common.timing import FPSMeter
 from perception.camera import create_camera
+from perception.classifier import SpeciesClassifier
 from perception.events import EventEngine
 from perception.face import AdminFaceMatcher
 from perception.pose import create_pose_estimator
 from perception.tracker import create_tracker
 
 LOGGER = logging.getLogger(__name__)
+
+FRAME_HISTORY_MAX = 120
+FRAME_SAMPLE_MAX_SIDE = 640
+
+
+def _create_behaviour(cfg: Any) -> Any | None:
+    try:
+        from perception.behaviour import BehaviourEngine
+
+        return BehaviourEngine(cfg)
+    except Exception:
+        LOGGER.debug("behaviour engine unavailable", exc_info=True)
+        return None
+
+
+def _fit_sample_frame(frame: np.ndarray, max_side: int = FRAME_SAMPLE_MAX_SIDE) -> np.ndarray:
+    height, width = frame.shape[:2]
+    longest = max(height, width)
+    if longest <= max_side:
+        return frame.copy()
+    scale = max_side / longest
+    size = (max(1, int(width * scale)), max(1, int(height * scale)))
+    return cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
 
 
 class PerceptionPipeline:
@@ -36,6 +61,9 @@ class PerceptionPipeline:
         face: Any | None = None,
         pose: Any | None = None,
         events: EventEngine | None = None,
+        behaviour: Any | None = None,
+        jobs: Any | None = None,
+        classifier: Any | None = None,
     ) -> None:
         self.perception = perception
         self.network = network
@@ -44,8 +72,17 @@ class PerceptionPipeline:
         self.face = face if face is not None else AdminFaceMatcher(perception.face)
         self.pose = pose if pose is not None else create_pose_estimator(perception.pose, perception.detector)
         self.events = events if events is not None else EventEngine(perception.events, perception.zones)
+        self.behaviour = behaviour if behaviour is not None else _create_behaviour(perception.behaviour)
+        if classifier is None and perception.classifier.enabled and Path(perception.classifier.weights).is_file():
+            classifier = SpeciesClassifier(perception.classifier)
+        self.classifier = classifier
+        self._classifier_calls = 0
+        self._species: dict[int, tuple[str, float]] = {}
+        LOGGER.info("species classifier enabled=%s", self.classifier is not None)
+        self._jobs = jobs
         self._history: deque[Event] = deque(maxlen=2000)
         self._recent: deque[Event] = deque(maxlen=10)
+        self._frames: deque[tuple[float, np.ndarray, np.ndarray]] = deque(maxlen=FRAME_HISTORY_MAX)
         self._lock = threading.RLock()
         self._state = State(ts=time.time(), fps=0.0, latency_ms=0.0)
         self._latest: np.ndarray | None = None
@@ -60,6 +97,29 @@ class PerceptionPipeline:
         """Run one perception step and update shared state."""
         started = time.perf_counter()
         tracks: list[Track] = list(self.tracker.update([], frame))
+        if self.behaviour is not None:
+            tracks = list(self.behaviour.update(tracks, ts, frame.shape))
+        if self.classifier is not None:
+            targets = set(self.perception.classifier.target_labels)
+            every = max(1, int(self.perception.classifier.every_n_frames))
+            for track in tracks:
+                cached = self._species.get(track.track_id)
+                if cached is not None:
+                    track.species, track.species_conf = cached
+                if targets and track.label not in targets:
+                    continue
+                if track.age_frames % every != 0:
+                    continue
+                try:
+                    self._classifier_calls += 1
+                    label, confidence, _top3 = self.classifier.classify(frame, track.box)
+                except Exception:
+                    LOGGER.exception("species classification failed")
+                    continue
+                if label and confidence >= self.perception.classifier.min_conf:
+                    track.species = label
+                    track.species_conf = round(confidence, 4)
+                    self._species[track.track_id] = (label, track.species_conf)
         person_boxes = [(track.track_id, track.box) for track in tracks if track.label == "person"]
         face_results: list[FaceResult] = self.face.identify(frame, person_boxes) if person_boxes else []
         pose_results: list[PoseResult] = self.pose.estimate(frame, person_boxes) if person_boxes else []
@@ -67,16 +127,23 @@ class PerceptionPipeline:
         if zones:
             for track in tracks:
                 track.zone = self.events.zone_for_track(track, frame.shape)
-        new_events = self.events.update(tracks, frame, face_results, pose_results, ts=ts)
+        new_events = list(self.events.update(tracks, frame, face_results, pose_results, ts=ts))
+        if self.behaviour is not None:
+            drained = self.behaviour.drain_events()
+            if drained:
+                new_events.extend(drained)
         latency = (time.perf_counter() - started) * 1000.0
         fps = self._fps.tick()
         annotated = self._annotate(frame, tracks, face_results, pose_results)
+        history_raw = _fit_sample_frame(frame)
+        history_annotated = _fit_sample_frame(annotated)
         with self._lock:
             for event in new_events:
                 self._history.append(event)
                 self._recent.append(event)
             self._latest = frame.copy()
             self._latest_annotated = annotated
+            self._frames.append((ts, history_raw, history_annotated))
             self._state = State(
                 ts=ts,
                 fps=round(fps, 2),
@@ -111,8 +178,12 @@ class PerceptionPipeline:
             color = (0, 255, 0) if is_admin else (0, 165, 255) if track.label == "person" else (255, 200, 0)
             cv2.rectangle(canvas, (x1, y1), (x2, y2), color, 2)
             label = f"{track.label}:{track.track_id}"
+            if track.species and track.species != track.label:
+                label += f" [{track.species}]"
             if is_admin:
                 label += " ADMIN"
+            if track.behaviour:
+                label += f" {track.behaviour}"
             if track.zone:
                 label += f" [{track.zone}]"
             cv2.putText(canvas, label, (x1, max(12, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
@@ -143,6 +214,53 @@ class PerceptionPipeline:
         if not ok:
             return None
         return buffer.tobytes()
+
+    def frame_samples(
+        self,
+        count: int = 6,
+        span_s: float = 6.0,
+        annotated: bool = False,
+    ) -> list[FrameSample]:
+        """Return recent frames as JPEG base64 samples for temporal vision."""
+        if count <= 0:
+            return []
+        with self._lock:
+            history = list(self._frames)
+        if not history:
+            return []
+        newest_ts = history[-1][0]
+        window = [item for item in history if item[0] >= newest_ts - max(span_s, 0.0)]
+        if not window:
+            window = [history[-1]]
+        if len(window) > count:
+            if count == 1:
+                window = [window[-1]]
+            else:
+                step = (len(window) - 1) / (count - 1)
+                picks = sorted({int(round(index * step)) for index in range(count)})
+                window = [window[index] for index in picks]
+        quality = int(getattr(self.perception.jobs, "jpeg_quality", 85))
+        samples: list[FrameSample] = []
+        for ts, raw_frame, annotated_frame in window:
+            frame = annotated_frame if annotated else raw_frame
+            ok, buffer = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), quality])
+            if not ok:
+                continue
+            height, width = frame.shape[:2]
+            samples.append(
+                FrameSample(
+                    ts=ts,
+                    image_base64=base64.b64encode(buffer.tobytes()).decode("ascii"),
+                    width=width,
+                    height=height,
+                )
+            )
+        return samples
+
+    @property
+    def jobs(self) -> Any | None:
+        """Return the offline job manager when one is attached."""
+        return self._jobs
 
     def get_zones(self) -> dict[str, list[list[float]]]:
         """Return the current zones."""
@@ -198,7 +316,12 @@ class PerceptionPipeline:
             pose_reset = getattr(self.pose, "reset", None)
             if callable(pose_reset):
                 pose_reset()
+            behaviour_reset = getattr(self.behaviour, "reset", None)
+            if callable(behaviour_reset):
+                behaviour_reset()
             self._recent.clear()
+            self._frames.clear()
+            self._species.clear()
             self._last_ts = -1.0
             self._fps = FPSMeter(window=30)
             self._state = State(ts=time.time(), fps=0.0, latency_ms=0.0)
@@ -230,6 +353,9 @@ class PerceptionPipeline:
             history = len(self._history)
         camera_health = self.camera.health() if hasattr(self.camera, "health") else {}
         connected = bool(camera_health.get("connected", True))
+        jobs = self._jobs.list() if self._jobs is not None else []
+        running = sum(1 for job in jobs if job.status == "running")
+        queued = sum(1 for job in jobs if job.status == "queued")
         return {
             "status": "ok" if connected else "degraded",
             "fps": round(state.fps, 2),
@@ -238,6 +364,11 @@ class PerceptionPipeline:
             "tracks": len(state.tracks),
             "admin_present": state.admin_present,
             "events": history,
+            "jobs": len(jobs),
+            "jobs_running": running,
+            "jobs_queued": queued,
+            "classifier": self.classifier is not None,
+            "classifier_calls": self._classifier_calls,
             "camera": camera_health,
         }
 

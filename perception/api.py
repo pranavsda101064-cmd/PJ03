@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import secrets
 from typing import Any, Literal
 
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-from common.schemas import Event, State
+from common.schemas import Event, FrameSample, JobStatus, State
 
 
 class SourceRequest(BaseModel):
@@ -23,9 +24,22 @@ class SourceRequest(BaseModel):
     target_fps: int | None = None
 
 
-def create_app(pipeline: Any, auth_token: str) -> FastAPI:
+class JobRequest(BaseModel):
+    """Request to analyse one local image or video file."""
+
+    path: str
+    kind: Literal["image", "video"] | None = None
+
+
+def create_app(pipeline: Any, auth_token: str, jobs: Any | None = None) -> FastAPI:
     """Build the perception API bound to a pipeline instance."""
     app = FastAPI(title="PJ03 Perception", version="0.1.0")
+    manager = jobs if jobs is not None else getattr(pipeline, "jobs", None)
+
+    def require_jobs() -> Any:
+        if manager is None:
+            raise HTTPException(status_code=503, detail="job manager unavailable")
+        return manager
 
     def require_token(authorization: str | None = Header(default=None)) -> None:
         if not authorization or not authorization.startswith("Bearer "):
@@ -59,6 +73,86 @@ def create_app(pipeline: Any, auth_token: str) -> FastAPI:
         _: None = Depends(require_token),
     ) -> list[Event]:
         return pipeline.get_events(since=since, limit=limit)
+
+    @app.get("/frames")
+    def frames(
+        count: int = Query(default=6, ge=1, le=32),
+        span_s: float = Query(default=6.0, ge=0.0, le=120.0),
+        annotated: int = Query(default=0),
+        _: None = Depends(require_token),
+    ) -> dict[str, Any]:
+        sampler = getattr(pipeline, "frame_samples", None)
+        if not callable(sampler):
+            return {"frames": []}
+        samples: list[FrameSample] = sampler(count=count, span_s=span_s, annotated=bool(annotated))
+        return {"frames": [sample.model_dump() for sample in samples]}
+
+    @app.post("/jobs", response_model=JobStatus)
+    def submit_job(body: JobRequest, _: None = Depends(require_token)) -> JobStatus:
+        active = require_jobs()
+        try:
+            return active.submit(body.path, body.kind)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/jobs", response_model=list[JobStatus])
+    def list_jobs(_: None = Depends(require_token)) -> list[JobStatus]:
+        return require_jobs().list()
+
+    @app.get("/jobs/{job_id}", response_model=JobStatus)
+    def get_job(job_id: str, _: None = Depends(require_token)) -> JobStatus:
+        status = require_jobs().get(job_id)
+        if status is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        return status
+
+    @app.get("/jobs/{job_id}/report")
+    def job_report(job_id: str, _: None = Depends(require_token)) -> dict[str, Any]:
+        active = require_jobs()
+        status = active.get(job_id)
+        if status is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        if status.report is not None:
+            return status.report.model_dump()
+        report_file = active.file(job_id, "report")
+        if report_file is None:
+            raise HTTPException(status_code=404, detail="report not ready")
+        return json.loads(report_file.read_text(encoding="utf-8"))
+
+    @app.get("/jobs/{job_id}/video")
+    def job_video(job_id: str, _: None = Depends(require_token)) -> FileResponse:
+        active = require_jobs()
+        if active.get(job_id) is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        path = active.file(job_id, "video")
+        if path is None:
+            raise HTTPException(status_code=404, detail="video not found")
+        return FileResponse(path, media_type="video/mp4", filename=path.name)
+
+    @app.get("/jobs/{job_id}/thumb")
+    def job_thumb(job_id: str, _: None = Depends(require_token)) -> FileResponse:
+        active = require_jobs()
+        if active.get(job_id) is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        path = active.file(job_id, "thumb")
+        if path is None:
+            raise HTTPException(status_code=404, detail="thumb not found")
+        return FileResponse(path, media_type="image/jpeg", filename=path.name)
+
+    @app.post("/jobs/{job_id}/cancel")
+    def cancel_job(job_id: str, _: None = Depends(require_token)) -> dict[str, bool]:
+        active = require_jobs()
+        if active.get(job_id) is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        return {"cancelled": bool(active.cancel(job_id))}
+
+    @app.get("/reports/latest")
+    def latest_report(_: None = Depends(require_token)) -> dict[str, Any]:
+        active = require_jobs()
+        report = active.latest_report()
+        if report is None:
+            raise HTTPException(status_code=404, detail="no reports yet")
+        return report.model_dump()
 
     @app.get("/zones")
     def get_zones(_: None = Depends(require_token)) -> dict[str, Any]:
