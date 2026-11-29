@@ -148,5 +148,6 @@ def test_auto_camera_falls_back_to_file(tmp_path, monkeypatch):
     try:
         assert wait_for(lambda: cam.read()[0])
         assert cam.read()[1] is not None
+        assert wait_for(lambda: cam.health()["connected"])
     finally:
         cam.close()

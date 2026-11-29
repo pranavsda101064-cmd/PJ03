@@ -41,6 +41,20 @@ class ThreadedCamera(CameraSource):
     def _capture(self, target: Any, backend: str | None = None) -> cv2.VideoCapture | None:
         """Open a capture target with the best available backend."""
         backend = (backend or self.cfg.backend or "auto").lower()
+        if not isinstance(target, int):
+            preference = getattr(cv2, "CAP_GSTREAMER", cv2.CAP_ANY) if backend == "gstreamer" else cv2.CAP_ANY
+            try:
+                cap = cv2.VideoCapture(target, preference)
+            except Exception:
+                return None
+            if not cap.isOpened():
+                cap.release()
+                return None
+            try:
+                cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            except Exception:
+                pass
+            return cap
         if backend == "gstreamer":
             preferences = [getattr(cv2, "CAP_GSTREAMER", cv2.CAP_ANY)]
         elif backend == "dshow":
@@ -107,12 +121,10 @@ class ThreadedCamera(CameraSource):
             cap = self._probe_webcam()
             if cap is not None:
                 return cap
-            if self.cfg.url:
-                cap = self._open_url(self.cfg.url)
-                if cap is not None:
-                    return cap
             if self.cfg.file and Path(self.cfg.file).is_file():
                 return self._capture(self.cfg.file)
+            if self.cfg.url:
+                return self._open_url(self.cfg.url)
             return None
         if self.cfg.type in ("rtsp", "mjpeg"):
             if not self.cfg.url:
