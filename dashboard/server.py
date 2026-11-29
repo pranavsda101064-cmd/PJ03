@@ -7,6 +7,7 @@ import base64
 import json
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,11 @@ class SourceBody(BaseModel):
     index: int | None = None
     target_fps: int | None = None
     preset: str | None = None
+
+
+class AnalyzeBody(BaseModel):
+    path: str
+    kind: str | None = None
 
 
 def _switch_source(payload: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
@@ -117,15 +123,44 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+def _health(url: str, timeout: float = 5.0) -> tuple[dict[str, Any], str | None]:
+    """Fetch one health endpoint with a single retry."""
+    last_error: str | None = None
+    for attempt in range(2):
+        try:
+            with httpx.Client(timeout=timeout) as client:
+                response = client.get(url, headers=HEADERS)
+            if response.status_code == 200:
+                data = response.json()
+                return data if isinstance(data, dict) else {"status": "ok"}, None
+            last_error = f"HTTP {response.status_code}"
+        except Exception as exc:
+            last_error = str(exc)
+        if attempt == 0:
+            time.sleep(0.25)
+    return {"status": "down"}, last_error
+
+
 @app.get("/api/health")
 def api_health() -> JSONResponse:
-    payload: dict[str, Any] = {"status": "ok"}
-    try:
-        with httpx.Client(timeout=2.0) as client:
-            payload["perception"] = client.get(PERCEPTION + "/health", headers=HEADERS).json()
-            payload["brain"] = client.get(BRAIN + "/health", headers=HEADERS).json()
-    except Exception as exc:
-        payload["error"] = str(exc)
+    perception, perception_error = _health(PERCEPTION + "/health")
+    brain, brain_error = _health(BRAIN + "/health")
+    airllm, airllm_error = _health(AIRLLM + "/health", timeout=2.0)
+    payload: dict[str, Any] = {
+        "status": "ok"
+        if perception.get("status") == "ok" and brain.get("status") == "ok"
+        else "degraded",
+        "perception": perception,
+        "brain": brain,
+        "airllm": airllm,
+        "checked_at": round(time.time(), 3),
+    }
+    if perception_error:
+        payload["perception_error"] = perception_error
+    if brain_error:
+        payload["brain_error"] = brain_error
+    if airllm_error:
+        payload["airllm_error"] = airllm_error
     return JSONResponse(payload)
 
 
@@ -181,7 +216,163 @@ def upload(file: UploadFile = File(...)) -> JSONResponse:
     )
     if error:
         return JSONResponse({"error": error}, status_code=502)
-    return JSONResponse({"source": source, "file": media_path.name, "note": note})
+    return JSONResponse(
+        {
+            "source": source,
+            "file": media_path.name,
+            "path": str(media_path.resolve()),
+            "note": note,
+        }
+    )
+
+
+def _proxy_json(
+    method: str,
+    url: str,
+    json_body: dict[str, Any] | None = None,
+    timeout: float = 30.0,
+    files: dict[str, tuple[str, bytes, str]] | None = None,
+) -> JSONResponse:
+    """Forward a request to a node and return its JSON response."""
+    try:
+        with httpx.Client(timeout=timeout) as client:
+            kwargs: dict[str, Any] = {"headers": HEADERS}
+            if json_body is not None:
+                kwargs["json"] = json_body
+            if files is not None:
+                kwargs["files"] = files
+            if method == "POST":
+                response = client.post(url, **kwargs)
+            else:
+                response = client.get(url, **kwargs)
+            try:
+                payload = response.json()
+            except Exception:
+                payload = {"detail": response.text}
+            return JSONResponse(payload, status_code=response.status_code)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=502)
+
+
+def _proxy_binary(url: str, media_type: str, timeout: float = 60.0) -> Response:
+    """Forward a request to a node and return its binary response."""
+    try:
+        with httpx.Client(timeout=timeout) as client:
+            response = client.get(url, headers=HEADERS)
+            return Response(
+                content=response.content,
+                status_code=response.status_code,
+                media_type=response.headers.get("content-type", media_type),
+            )
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=502)
+
+
+@app.post("/api/analyze")
+def analyze(body: AnalyzeBody) -> JSONResponse:
+    """Queue an offline analysis job on the perception node."""
+    payload = body.model_dump(exclude_none=True)
+    if not str(payload.get("path", "")).strip():
+        raise HTTPException(status_code=400, detail="path is required")
+    return _proxy_json("POST", PERCEPTION + "/jobs", json_body=payload)
+
+
+@app.get("/api/jobs")
+def jobs() -> JSONResponse:
+    return _proxy_json("GET", PERCEPTION + "/jobs", timeout=10.0)
+
+
+@app.get("/api/jobs/{job_id}")
+def job(job_id: str) -> JSONResponse:
+    return _proxy_json("GET", PERCEPTION + f"/jobs/{job_id}", timeout=10.0)
+
+
+@app.get("/api/jobs/{job_id}/report")
+def job_report(job_id: str) -> JSONResponse:
+    return _proxy_json("GET", PERCEPTION + f"/jobs/{job_id}/report", timeout=10.0)
+
+
+@app.get("/api/jobs/{job_id}/video")
+def job_video(job_id: str) -> Response:
+    return _proxy_binary(PERCEPTION + f"/jobs/{job_id}/video", "video/mp4", timeout=120.0)
+
+
+@app.get("/api/jobs/{job_id}/thumb")
+def job_thumb(job_id: str) -> Response:
+    return _proxy_binary(PERCEPTION + f"/jobs/{job_id}/thumb", "image/jpeg")
+
+
+@app.post("/api/jobs/{job_id}/cancel")
+def job_cancel(job_id: str) -> JSONResponse:
+    return _proxy_json("POST", PERCEPTION + f"/jobs/{job_id}/cancel", timeout=10.0)
+
+
+@app.get("/api/report/latest")
+def report_latest(job_id: str | None = Query(default=None)) -> JSONResponse:
+    """Return the latest completed report, or a specific job report."""
+    if job_id:
+        return _proxy_json("GET", PERCEPTION + f"/jobs/{job_id}/report", timeout=10.0)
+    try:
+        with httpx.Client(timeout=10.0) as client:
+            response = client.get(PERCEPTION + "/jobs", headers=HEADERS)
+            listing = response.json()
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=502)
+    items = listing.get("jobs", []) if isinstance(listing, dict) else listing
+    completed = [
+        item
+        for item in items
+        if isinstance(item, dict) and item.get("status") == "done" and item.get("id")
+    ]
+    if not completed:
+        raise HTTPException(status_code=404, detail="no completed analysis yet")
+    completed.sort(key=lambda item: item.get("finished_ts") or item.get("created_ts") or 0.0)
+    return _proxy_json(
+        "GET", PERCEPTION + f"/jobs/{completed[-1]['id']}/report", timeout=10.0
+    )
+
+
+@app.post("/api/voice")
+def voice(file: UploadFile = File(...)) -> JSONResponse:
+    """Forward a recorded voice clip to the brain node."""
+    data = file.file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="audio file is empty")
+    files = {
+        "file": (
+            file.filename or "voice.webm",
+            data,
+            file.content_type or "application/octet-stream",
+        )
+    }
+    return _proxy_json("POST", BRAIN + "/voice", timeout=300.0, files=files)
+
+
+@app.get("/api/ui/pending")
+def ui_pending() -> JSONResponse:
+    """Return dashboard actions the agent wants the UI to run."""
+    try:
+        with httpx.Client(timeout=5.0) as client:
+            response = client.get(BRAIN + "/ui/pending", headers=HEADERS)
+            payload = response.json()
+            if isinstance(payload, list):
+                actions = payload
+            elif isinstance(payload, dict):
+                actions = payload.get("actions", [])
+            else:
+                actions = []
+            return JSONResponse({"actions": actions}, status_code=response.status_code)
+    except Exception as exc:
+        return JSONResponse({"actions": [], "error": str(exc)}, status_code=502)
+
+
+@app.get("/api/frames")
+def frames(count: int = 8, span_s: float = 6.0) -> JSONResponse:
+    return _proxy_json(
+        "GET",
+        PERCEPTION + f"/frames?count={count}&span_s={span_s}",
+        timeout=15.0,
+    )
 
 
 @app.get("/api/snapshot")
@@ -254,9 +445,10 @@ def chat(body: ChatBody) -> JSONResponse:
 
 @app.post("/api/deep")
 def deep(body: DeepBody) -> JSONResponse:
-    """Run one deep AirLLM vision question on the current snapshot."""
+    """Run one deep 8B vision question, preferring AirLLM and falling back to Ollama."""
     if not body.question.strip():
         raise HTTPException(status_code=400, detail="question is required")
+    airllm_error = None
     try:
         with httpx.Client(timeout=15.0) as client:
             snapshot = client.get(PERCEPTION + "/snapshot", headers=HEADERS)
@@ -268,9 +460,35 @@ def deep(body: DeepBody) -> JSONResponse:
         }
         with httpx.Client(timeout=airllm_cfg.timeout_s) as client:
             response = client.post(AIRLLM + "/analyze", json=payload)
-        return JSONResponse(response.json(), status_code=response.status_code)
+        if response.status_code == 200:
+            data = response.json()
+            if isinstance(data, dict):
+                data["backend"] = "airllm"
+            return JSONResponse(data, status_code=200)
+        airllm_error = response.text
     except Exception as exc:
-        return JSONResponse({"error": str(exc)}, status_code=502)
+        airllm_error = str(exc)
+    try:
+        with httpx.Client(timeout=360.0) as client:
+            response = client.post(
+                BRAIN + "/deep",
+                headers=HEADERS,
+                json={"question": body.question},
+            )
+        data = response.json() if response.content else {}
+        if response.status_code == 200 and isinstance(data, dict):
+            data["backend"] = data.get("backend") or "ollama-deep"
+            data["airllm_error"] = airllm_error
+            return JSONResponse(data, status_code=200)
+        return JSONResponse(
+            {"error": data.get("detail") or "deep vision unavailable", "airllm_error": airllm_error},
+            status_code=503,
+        )
+    except Exception as exc:
+        return JSONResponse(
+            {"error": str(exc), "airllm_error": airllm_error},
+            status_code=502,
+        )
 
 
 @app.post("/api/reset")

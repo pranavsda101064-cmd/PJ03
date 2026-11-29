@@ -91,3 +91,134 @@ def test_source_presets(monkeypatch):
     response = client.post("/api/source", json={"preset": "webcam"})
     assert response.status_code == 200
     assert captured["type"] == "webcam"
+
+
+class FakeResponse:
+    def __init__(self, payload=None, status_code=200, content=b"", headers=None):
+        self._payload = payload
+        self.status_code = status_code
+        self.content = content
+        self.headers = headers or {}
+        self.text = ""
+
+    def json(self):
+        if self._payload is None:
+            raise ValueError("no json body")
+        return self._payload
+
+
+def install_fake_client(monkeypatch, handler):
+    calls = []
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, **kwargs):
+            calls.append(("GET", url, kwargs))
+            return handler("GET", url, kwargs)
+
+        def post(self, url, **kwargs):
+            calls.append(("POST", url, kwargs))
+            return handler("POST", url, kwargs)
+
+    monkeypatch.setattr(server.httpx, "Client", FakeClient)
+    return calls
+
+
+def test_analyze_proxies_to_perception_jobs(monkeypatch):
+    def handler(method, url, kwargs):
+        assert method == "POST"
+        assert url.endswith("/jobs")
+        body = kwargs["json"]
+        assert body["path"] == "D:/media/clip.mp4"
+        return FakeResponse(
+            {"id": "job-1", "kind": "video", "path": body["path"], "status": "queued"}
+        )
+
+    calls = install_fake_client(monkeypatch, handler)
+    response = client.post("/api/analyze", json={"path": "D:/media/clip.mp4"})
+    assert response.status_code == 200
+    assert response.json()["id"] == "job-1"
+    assert response.json()["status"] == "queued"
+    assert len(calls) == 1
+
+
+def test_analyze_rejects_blank_path(monkeypatch):
+    def handler(method, url, kwargs):
+        raise AssertionError("should not call perception")
+
+    install_fake_client(monkeypatch, handler)
+    response = client.post("/api/analyze", json={"path": "   "})
+    assert response.status_code == 400
+
+
+def test_job_proxy_returns_status(monkeypatch):
+    def handler(method, url, kwargs):
+        assert method == "GET"
+        assert url.endswith("/jobs/job-1")
+        return FakeResponse(
+            {
+                "id": "job-1",
+                "kind": "video",
+                "path": "clip.mp4",
+                "status": "done",
+                "progress": 1.0,
+                "frames": 90,
+            }
+        )
+
+    calls = install_fake_client(monkeypatch, handler)
+    response = client.get("/api/jobs/job-1")
+    assert response.status_code == 200
+    assert response.json()["status"] == "done"
+    assert calls[0][1].endswith("/jobs/job-1")
+
+
+def test_ui_pending_proxies_actions(monkeypatch):
+    def handler(method, url, kwargs):
+        assert method == "GET"
+        assert url.endswith("/ui/pending")
+        return FakeResponse(
+            {"actions": [{"type": "open_panel", "payload": {"panel": "report"}}]}
+        )
+
+    install_fake_client(monkeypatch, handler)
+    response = client.get("/api/ui/pending")
+    assert response.status_code == 200
+    actions = response.json()["actions"]
+    assert actions[0]["type"] == "open_panel"
+    assert actions[0]["payload"]["panel"] == "report"
+
+
+def test_voice_proxy_forwards_upload(monkeypatch):
+    seen = {}
+
+    def handler(method, url, kwargs):
+        assert method == "POST"
+        assert url.endswith("/voice")
+        seen["files"] = kwargs["files"]
+        return FakeResponse(
+            {
+                "transcript": "hello",
+                "reply": "hi there",
+                "tools": [],
+                "audio_base64": "",
+                "audio_mime": "audio/wav",
+            }
+        )
+
+    install_fake_client(monkeypatch, handler)
+    response = client.post(
+        "/api/voice",
+        files={"file": ("voice.webm", b"audio-bytes", "audio/webm")},
+    )
+    assert response.status_code == 200
+    assert response.json()["transcript"] == "hello"
+    assert seen["files"]["file"][1] == b"audio-bytes"

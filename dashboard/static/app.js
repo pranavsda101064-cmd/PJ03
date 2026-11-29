@@ -1,5 +1,14 @@
 const $ = (id) => document.getElementById(id);
 
+const state = {
+  lastUploadPath: null,
+  lastJobId: null,
+  jobTimer: null,
+  focusedTrack: null,
+  hasReport: false,
+  seenActions: new Set(),
+};
+
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (char) => ({
     "&": "&amp;",
@@ -22,6 +31,7 @@ function hideBanner() {
 
 function setStatus(id, message, isError = false) {
   const element = $(id);
+  if (!element) return;
   element.textContent = message || "";
   element.classList.toggle("error", Boolean(isError));
 }
@@ -43,10 +53,31 @@ async function api(path, options = {}) {
   return data || {};
 }
 
-function setChip(id, label, value, state) {
+function activatePanel(name) {
+  if (!name) return;
+  document.body.classList.remove("show-all");
+  document.querySelectorAll(".tab").forEach((tab) => {
+    tab.classList.toggle("active", tab.dataset.panel === name);
+  });
+  document.querySelectorAll(".panel").forEach((panel) => {
+    panel.classList.toggle("active", panel.dataset.panel === name);
+  });
+}
+
+function toggleEverything() {
+  document.body.classList.toggle("show-all");
+}
+
+document.querySelectorAll(".tab").forEach((tab) => {
+  tab.addEventListener("click", () => activatePanel(tab.dataset.panel));
+});
+$("open-everything").addEventListener("click", toggleEverything);
+
+function setChip(id, label, value, chipState) {
   const chip = $(id);
-  chip.className = "chip " + (state || "");
-  chip.innerHTML = escapeHtml(label) + " <b>" + escapeHtml(value) + "</b>";
+  chip.className = "chip " + (chipState || "");
+  chip.innerHTML =
+    '<span class="dot"></span>' + escapeHtml(label) + " <b>" + escapeHtml(value) + "</b>";
 }
 
 async function refreshHealth() {
@@ -54,36 +85,96 @@ async function refreshHealth() {
     const data = await api("/api/health");
     const perception = data.perception || {};
     const brain = data.brain || {};
+    const airllm = data.airllm || {};
     const camera = perception.camera || {};
     setChip("chip-perception", "Perception", perception.status || "down", perception.status === "ok" ? "ok" : "warn");
     setChip("chip-camera", "Camera", camera.fps != null ? camera.fps + " fps" : "-", camera.fps > 0 ? "ok" : "warn");
     setChip("chip-brain", "Brain", brain.status || "down", brain.status === "ok" ? "ok" : "down");
     setChip("chip-ollama", "Ollama", brain.ollama ? "up" : "down", brain.ollama ? "ok" : "down");
-    if (data.error) showBanner(data.error);
-    else hideBanner();
+    setChip(
+      "chip-airllm",
+      "AirLLM",
+      airllm.weights_ready ? "ready" : airllm.status === "ok" ? "no weights" : "down",
+      airllm.weights_ready ? "ok" : airllm.status === "ok" ? "warn" : "down"
+    );
+    const stamp = data.checked_at ? new Date(data.checked_at * 1000).toLocaleTimeString() : "";
+    if ($("health-updated")) $("health-updated").textContent = stamp ? "checked " + stamp : "checking";
+    if (data.status === "degraded") {
+      showBanner(
+        data.brain_error || data.perception_error || "One local service is still starting."
+      );
+    } else {
+      hideBanner();
+    }
   } catch (error) {
     setChip("chip-perception", "Perception", "down", "down");
+    setChip("chip-camera", "Camera", "down", "down");
     setChip("chip-brain", "Brain", "down", "down");
+    setChip("chip-ollama", "Ollama", "down", "down");
+    setChip("chip-airllm", "AirLLM", "down", "down");
     showBanner("Cannot reach the local services: " + error.message);
   }
 }
 
+function trackRow(track) {
+  const focused = state.focusedTrack != null && String(track.track_id) === String(state.focusedTrack);
+  return '<tr class="track-row' + (focused ? " focused" : "") + '" data-track-id="' +
+    escapeHtml(track.track_id) + '"><td>' + escapeHtml(track.track_id) + "</td><td>" +
+    escapeHtml(track.label) + "</td><td>" + escapeHtml(track.species || "-") +
+    "</td><td>" + escapeHtml(Number(track.conf || 0).toFixed(2)) +
+    "</td><td>" + escapeHtml(track.zone || "-") + "</td></tr>";
+}
+
+function applyFocus() {
+  document.querySelectorAll("tr.track-row").forEach((row) => {
+    row.classList.toggle("focused", state.focusedTrack != null && String(row.dataset.trackId) === String(state.focusedTrack));
+  });
+}
+
+function focusTrack(trackId) {
+  if (trackId == null || Number.isNaN(Number(trackId))) return;
+  state.focusedTrack = Number(trackId);
+  applyFocus();
+  const row = document.querySelector('tr.track-row[data-track-id="' + state.focusedTrack + '"]');
+  if (row) row.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+function renderLiveTracks(tracks) {
+  $("tracks").innerHTML = tracks.length
+    ? tracks.map(trackRow).join("")
+    : '<tr><td colspan="5" class="muted">No tracks</td></tr>';
+  if (!state.hasReport) renderDetection(tracks, true);
+}
+
+function detectionRow(item, live) {
+  const focused = state.focusedTrack != null && String(item.track_id) === String(state.focusedTrack);
+  const conf = live ? Number(item.conf || 0).toFixed(2) : (item.conf != null ? Number(item.conf).toFixed(2) : "-");
+  const behaviour = item.behaviour || "-";
+  const speed = Number(live ? item.speed || 0 : item.max_speed || 0).toFixed(2);
+  const zone = live ? (item.zone || "-") : ((item.zones || []).join(", ") || "-");
+  const group = item.group_id != null ? item.group_id : "-";
+  return '<tr class="track-row' + (focused ? " focused" : "") + '" data-track-id="' +
+    escapeHtml(item.track_id) + '"><td>' + escapeHtml(item.track_id) + "</td><td>" +
+    escapeHtml(item.label) + "</td><td>" + escapeHtml(conf) + "</td><td>" +
+    escapeHtml(behaviour) + "</td><td>" + escapeHtml(speed) + "</td><td>" +
+    escapeHtml(zone) + "</td><td>" + escapeHtml(group) + "</td></tr>";
+}
+
+function renderDetection(items, live = false) {
+  $("detection-tracks").innerHTML = items.length
+    ? items.map((item) => detectionRow(item, live)).join("")
+    : '<tr><td colspan="7" class="muted">No detections</td></tr>';
+}
+
 async function refreshState() {
   try {
-    const state = await api("/api/state");
-    $("m-fps").textContent = state.fps ?? "-";
-    $("m-latency").textContent = state.latency_ms ?? "-";
-    $("m-tracks").textContent = (state.tracks || []).length;
-    $("m-admin").textContent = state.admin_present ? "yes" : "no";
-    const tracks = state.tracks || [];
-    $("tracks").innerHTML = tracks.length
-      ? tracks.map((track) => (
-          "<tr><td>" + escapeHtml(track.track_id) + "</td><td>" + escapeHtml(track.label) +
-          "</td><td>" + escapeHtml(Number(track.conf || 0).toFixed(2)) + "</td><td>" +
-          escapeHtml(track.zone || "-") + "</td></tr>"
-        )).join("")
-      : '<tr><td colspan="4" class="muted">No tracks</td></tr>';
-    const zones = state.zones || {};
+    const payload = await api("/api/state");
+    $("m-fps").textContent = payload.fps ?? "-";
+    $("m-latency").textContent = payload.latency_ms ?? "-";
+    $("m-tracks").textContent = (payload.tracks || []).length;
+    $("m-admin").textContent = payload.admin_present ? "yes" : "no";
+    renderLiveTracks(payload.tracks || []);
+    const zones = payload.zones || {};
     const zoneEntries = Object.entries(zones);
     $("zones").innerHTML = zoneEntries.length
       ? zoneEntries.map(([name, info]) => (
@@ -140,8 +231,10 @@ async function refreshSource() {
     if (source.type === "webcam") label = "webcam " + (source.index ?? 0);
     if (source.type === "rtsp" || source.type === "mjpeg") label = source.url || source.type;
     $("source-current").textContent = label;
+    if ($("stage-source")) $("stage-source").textContent = label;
   } catch (error) {
     $("source-current").textContent = "unavailable";
+    if ($("stage-source")) $("stage-source").textContent = "source unavailable";
   }
 }
 
@@ -155,6 +248,8 @@ async function switchSource(payload) {
   try {
     const data = await api("/api/source", { method: "POST", body: JSON.stringify(payload) });
     clearChat();
+    state.hasReport = false;
+    state.focusedTrack = null;
     setStatus("source-status", "Now using " + ((data.source && data.source.type) || "new source"));
     refreshSource();
     refreshState();
@@ -179,6 +274,9 @@ $("upload").addEventListener("click", async () => {
     const response = await fetch("/api/upload", { method: "POST", body: form });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.detail || data.error || ("HTTP " + response.status));
+    state.lastUploadPath = data.path || data.file || null;
+    state.hasReport = false;
+    state.focusedTrack = null;
     clearChat();
     setStatus("source-status", "Now using " + data.file + (data.note ? ": " + data.note : ""));
     refreshSource();
@@ -190,6 +288,172 @@ $("upload").addEventListener("click", async () => {
   } finally {
     $("upload").disabled = false;
   }
+});
+
+function speciesCounts(objects) {
+  const counts = {};
+  (objects || []).forEach((item) => {
+    const label = item.label || "unknown";
+    counts[label] = (counts[label] || 0) + 1;
+  });
+  return Object.entries(counts).map(([label, count]) => label + " x" + count);
+}
+
+function renderJob(job) {
+  const suffix = job.error ? ": " + job.error : (job.message ? ": " + job.message : "");
+  $("job-status").textContent = (job.status || "unknown") + suffix;
+  const raw = Number(job.progress || 0);
+  const percent = Math.max(0, Math.min(100, raw <= 1 ? raw * 100 : raw));
+  $("job-progress").style.width = percent.toFixed(1) + "%";
+  const report = job.report || {};
+  $("job-duration").textContent = report.duration_s != null ? report.duration_s : "-";
+  $("job-frames").textContent = report.frames != null ? report.frames : "-";
+  const counts = speciesCounts(report.objects || []);
+  $("job-species").textContent = counts.length ? counts.join(", ") : "-";
+}
+
+function showJobVideo(jobId) {
+  if (!jobId) return;
+  const video = $("job-video");
+  const empty = $("job-video-empty");
+  video.src = "/api/jobs/" + encodeURIComponent(jobId) + "/video";
+  video.load();
+  video.classList.remove("hidden");
+  empty.classList.add("hidden");
+}
+
+function renderTimeline(report) {
+  const segments = report.segments || [];
+  const container = $("behaviour-timeline");
+  if (segments.length) {
+    const maxEnd = Math.max.apply(null, segments.map((segment) => segment.end_ts || 0).concat([0.001]));
+    container.innerHTML = segments.map((segment) => {
+      const span = Math.max(0.001, (segment.end_ts || 0) - (segment.start_ts || 0));
+      const width = Math.max(4, Math.min(100, (span / maxEnd) * 100));
+      const start = Number(segment.start_ts || 0).toFixed(1);
+      const end = Number(segment.end_ts || 0).toFixed(1);
+      return '<div class="timeline-item"><strong>track ' + escapeHtml(segment.track_id) + " | " +
+        escapeHtml(segment.label) + "</strong><div class=\"muted\">" + escapeHtml(segment.behaviour) +
+        " | " + escapeHtml(start) + "s to " + escapeHtml(end) + "s</div><div class=\"bar-line\"><div class=\"bar\" style=\"width:" +
+        width.toFixed(1) + '%"></div><span class="muted">' + span.toFixed(1) + "s</span></div></div>";
+    }).join("");
+    return;
+  }
+  const events = report.events || [];
+  container.innerHTML = events.length
+    ? events.map((event) => (
+        '<div class="timeline-item"><strong>' + escapeHtml(event.type) + "</strong><div class=\"muted\">" +
+        new Date((event.ts || 0) * 1000).toLocaleString() + " | " + escapeHtml(event.label || "-") +
+        " | zone " + escapeHtml(event.zone || "-") + "</div></div>"
+      )).join("")
+    : '<p class="muted">No behaviour segments yet.</p>';
+}
+
+function renderReport(report) {
+  state.hasReport = true;
+  $("scene-summary").textContent = report.summary || "The report has no written summary.";
+  renderDetection(report.objects || [], false);
+  renderTimeline(report);
+  if (report.id) {
+    state.lastJobId = report.id;
+    showJobVideo(report.id);
+  }
+  renderJob({ id: report.id, status: "done", progress: 1, report });
+}
+
+async function loadLatestReport() {
+  try {
+    const report = await api("/api/report/latest");
+    renderReport(report);
+    activatePanel("report");
+  } catch (error) {
+    $("scene-summary").textContent = "No report loaded: " + error.message;
+  }
+}
+
+function stopJobPoll() {
+  if (state.jobTimer) {
+    clearTimeout(state.jobTimer);
+    state.jobTimer = null;
+  }
+}
+
+async function pollJob(jobId) {
+  try {
+    const job = await api("/api/jobs/" + encodeURIComponent(jobId));
+    state.lastJobId = job.id || jobId;
+    renderJob(job);
+    if (job.status === "done") {
+      stopJobPoll();
+      if (job.report) renderReport(job.report);
+      else await loadLatestReport();
+      showJobVideo(state.lastJobId);
+      return;
+    }
+    if (job.status === "failed" || job.status === "cancelled") {
+      stopJobPoll();
+      return;
+    }
+  } catch (error) {
+    setStatus("job-status", "Job poll failed: " + error.message, true);
+  }
+  state.jobTimer = setTimeout(() => pollJob(jobId), 1000);
+}
+
+async function startAnalysis(path, kind) {
+  if (!path) {
+    setStatus("source-status", "Upload media first, then analyze it.", true);
+    return;
+  }
+  setStatus("source-status", "Queuing analysis...");
+  const payload = { path };
+  if (kind) payload.kind = kind;
+  try {
+    const job = await api("/api/analyze", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    state.lastJobId = job.id;
+    state.hasReport = false;
+    renderJob(job);
+    activatePanel("analyze");
+    const video = $("job-video");
+    video.removeAttribute("src");
+    video.load();
+    video.classList.add("hidden");
+    $("job-video-empty").classList.remove("hidden");
+    setStatus("source-status", "Analysis queued: " + (job.id || ""));
+    stopJobPoll();
+    pollJob(state.lastJobId);
+  } catch (error) {
+    setStatus("source-status", "Analyze failed: " + error.message, true);
+  }
+}
+
+async function cancelAnalysis(jobId) {
+  const target = jobId || state.lastJobId;
+  if (!target) return;
+  try {
+    const job = await api("/api/jobs/" + encodeURIComponent(target) + "/cancel", { method: "POST" });
+    renderJob(job);
+    stopJobPoll();
+  } catch (error) {
+    setStatus("job-status", "Cancel failed: " + error.message, true);
+  }
+}
+
+$("analyze-media").addEventListener("click", () => {
+  startAnalysis(state.lastUploadPath);
+});
+$("refresh-report").addEventListener("click", loadLatestReport);
+
+$("tracks").addEventListener("click", (event) => {
+  const row = event.target.closest("tr[data-track-id]");
+  if (row) focusTrack(Number(row.dataset.trackId));
+});
+$("detection-tracks").addEventListener("click", (event) => {
+  const row = event.target.closest("tr[data-track-id]");
+  if (row) focusTrack(Number(row.dataset.trackId));
 });
 
 $("connect").addEventListener("click", () => {
@@ -251,6 +515,49 @@ $("chat-form").addEventListener("submit", (event) => {
   sendChat(text);
 });
 
+async function sendDeep() {
+  const input = $("chat-text");
+  const question =
+    input.value.trim() ||
+    "Describe the current scene in detail, including the people and animals and what they are doing.";
+  appendMessage("user", question);
+  const pending = appendMessage("assistant", "Deep 8B is analyzing the scene...");
+  pending.classList.add("pending");
+  $("deep-button").disabled = true;
+  setStatus("deep-status", "Running Qwen3-VL 8B...");
+  try {
+    const data = await api("/api/deep", {
+      method: "POST",
+      body: JSON.stringify({ question }),
+    });
+    pending.remove();
+    const backend =
+      data.backend === "airllm"
+        ? "AirLLM"
+        : data.backend === "ollama-3b-fallback"
+          ? "Ollama 3B fallback"
+          : "Ollama 8B";
+    const elapsed = data.elapsed_s != null ? " in " + data.elapsed_s + "s" : "";
+    appendMessage("assistant", data.text || "(no deep answer)");
+    if (input.value.trim()) input.value = "";
+    setStatus("deep-status", backend + elapsed);
+  } catch (error) {
+    pending.remove();
+    appendMessage("assistant", "Deep 8B failed: " + error.message);
+    setStatus("deep-status", "Deep 8B unavailable: " + error.message, true);
+  } finally {
+    $("deep-button").disabled = false;
+  }
+}
+
+$("deep-button").addEventListener("click", sendDeep);
+document.querySelectorAll("[data-prompt]").forEach((button) => {
+  button.addEventListener("click", () => {
+    $("chat-text").value = button.dataset.prompt || "";
+    $("chat-form").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+  });
+});
+
 $("new-chat").addEventListener("click", async () => {
   clearChat();
   try {
@@ -260,6 +567,128 @@ $("new-chat").addEventListener("click", async () => {
     setStatus("chat-status", "Reset failed: " + error.message, true);
   }
 });
+
+let recorder = null;
+let recorderChunks = [];
+let recording = false;
+
+function playReplyAudio(data) {
+  if (!data || !data.audio_base64) return;
+  const audio = $("voice-audio");
+  audio.src = "data:" + (data.audio_mime || "audio/wav") + ";base64," + data.audio_base64;
+  audio.classList.remove("hidden");
+  audio.play().catch(() => {});
+}
+
+async function sendVoice(blob) {
+  const form = new FormData();
+  form.append("file", blob, "voice.webm");
+  setStatus("voice-status", "Transcribing...");
+  try {
+    const response = await fetch("/api/voice", { method: "POST", body: form });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || data.error || ("HTTP " + response.status));
+    const transcript = typeof data.transcript === "string"
+      ? data.transcript
+      : (data.transcript && data.transcript.text) || "";
+    if (transcript) appendMessage("user", transcript);
+    appendMessage("assistant", data.reply || "(no reply)", data.tools || []);
+    playReplyAudio(data);
+    setStatus("voice-status", "");
+  } catch (error) {
+    setStatus("voice-status", "Voice failed: " + error.message, true);
+  }
+}
+
+async function startRecording() {
+  if (recording) return;
+  if (!navigator.mediaDevices || !window.MediaRecorder) {
+    setStatus("voice-status", "MediaRecorder is not available", true);
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    recorder = new MediaRecorder(stream);
+    recorderChunks = [];
+    recorder.ondataavailable = (event) => {
+      if (event.data && event.data.size) recorderChunks.push(event.data);
+    };
+    recorder.onstop = () => {
+      stream.getTracks().forEach((track) => track.stop());
+      const blob = new Blob(recorderChunks, { type: recorder.mimeType || "audio/webm" });
+      recorder = null;
+      sendVoice(blob);
+    };
+    recorder.start();
+    recording = true;
+    $("voice-button").classList.add("recording");
+    $("voice-button").textContent = "Recording, release to send";
+    setStatus("voice-status", "Listening...");
+  } catch (error) {
+    setStatus("voice-status", "Microphone blocked: " + error.message, true);
+  }
+}
+
+function stopRecording() {
+  if (!recording || !recorder) return;
+  recording = false;
+  $("voice-button").classList.remove("recording");
+  $("voice-button").textContent = "Hold to talk";
+  if (recorder.state !== "inactive") recorder.stop();
+}
+
+$("voice-button").addEventListener("pointerdown", (event) => {
+  event.preventDefault();
+  startRecording();
+});
+window.addEventListener("pointerup", stopRecording);
+window.addEventListener("pointercancel", stopRecording);
+
+async function executeAction(action) {
+  const payload = action.payload || {};
+  const type = action.type || "";
+  if (type === "open_panel") {
+    activatePanel(payload.panel || payload.name || payload.target || "live");
+  } else if (type === "focus_track") {
+    focusTrack(Number(payload.track_id ?? payload.id ?? payload.track));
+    activatePanel("live");
+  } else if (type === "show_report") {
+    if (payload.report) renderReport(payload.report);
+    else if (payload.job_id || payload.id) {
+      try {
+        const report = await api("/api/jobs/" + encodeURIComponent(payload.job_id || payload.id) + "/report");
+        renderReport(report);
+      } catch (error) {
+        await loadLatestReport();
+      }
+    } else await loadLatestReport();
+    activatePanel("report");
+  } else if (type === "start_analysis") {
+    activatePanel("analyze");
+    startAnalysis(payload.path || state.lastUploadPath, payload.kind);
+  } else if (type === "stop_analysis") {
+    cancelAnalysis(payload.job_id || state.lastJobId);
+  } else if (type === "toggle_narration") {
+    $("speak").checked = payload.enabled != null ? Boolean(payload.enabled) : !$("speak").checked;
+  } else if (type === "open_everything") {
+    document.body.classList.add("show-all");
+  }
+}
+
+async function pollUiActions() {
+  try {
+    const data = await api("/api/ui/pending");
+    const actions = Array.isArray(data) ? data : (data.actions || []);
+    for (const action of actions) {
+      const key = (action.type || "") + "|" + (action.created_ts || 0) + "|" + JSON.stringify(action.payload || {});
+      if (state.seenActions.has(key)) continue;
+      state.seenActions.add(key);
+      await executeAction(action);
+    }
+  } catch (error) {
+    // the brain may be offline; keep the rest of the dashboard alive
+  }
+}
 
 $("memory-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -317,17 +746,28 @@ async function loadBenchmarks() {
   }
 }
 
+const jobVideo = $("job-video");
+jobVideo.addEventListener("loadeddata", () => {
+  $("job-video-empty").classList.add("hidden");
+  jobVideo.classList.remove("hidden");
+});
+jobVideo.addEventListener("error", () => {
+  if (jobVideo.getAttribute("src")) $("job-video-empty").classList.remove("hidden");
+});
+
 refreshHealth();
 refreshState();
 refreshEvents();
 refreshSource();
 loadBenchmarks();
 refreshSnapshot();
+pollUiActions();
 setInterval(refreshHealth, 3000);
 setInterval(refreshState, 2000);
 setInterval(refreshEvents, 4000);
 setInterval(refreshSource, 6000);
 setInterval(refreshSnapshot, 1000);
+setInterval(pollUiActions, 1000);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) refreshSnapshot();
 });

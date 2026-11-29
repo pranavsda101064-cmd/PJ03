@@ -162,3 +162,27 @@ def test_app_renders_offline():
     app.run()
     assert not app.exception
     assert len(app.title) >= 1
+
+
+def test_static_command_center_assets():
+    static = ROOT / "dashboard" / "static"
+    html = (static / "index.html").read_text(encoding="utf-8")
+    assert "PJ03" in html
+    for panel in ("live", "analyze", "report", "events", "memory", "benchmarks"):
+        assert 'data-panel="' + panel + '"' in html
+    assert "open-everything" in html
+    assert "voice-button" in html
+    assert "deep-button" in html
+    assert "chip-airllm" in html
+    assert "analyze-media" in html
+    assert "detection-tracks" in html
+    assert "behaviour-timeline" in html
+    script = (static / "app.js").read_text(encoding="utf-8")
+    assert "/api/analyze" in script
+    assert "/api/jobs/" in script
+    assert "/api/ui/pending" in script
+    assert "/api/voice" in script
+    assert "MediaRecorder" in script
+    styles = (static / "styles.css").read_text(encoding="utf-8")
+    assert ".panel" in styles
+    assert "show-all" in styles

@@ -3,121 +3,252 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PJ03</title>
+  <meta name="theme-color" content="#05080f">
+  <title>PJ03 Command Center</title>
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <h1>PJ03</h1>
-      <span>Local edge assistant</span>
+      <div class="brand-mark" aria-hidden="true">P3</div>
+      <div class="brand-copy">
+        <h1>PJ03</h1>
+        <span>Local edge command center</span>
+      </div>
     </div>
-    <div class="chips">
-      <div class="chip" id="chip-perception">Perception <b>...</b></div>
-      <div class="chip" id="chip-camera">Camera <b>...</b></div>
-      <div class="chip" id="chip-brain">Brain <b>...</b></div>
-      <div class="chip" id="chip-ollama">Ollama <b>...</b></div>
+    <div class="topbar-side">
+      <div class="chips">
+        <div class="chip" id="chip-perception"><span class="dot"></span>Perception <b>...</b></div>
+        <div class="chip" id="chip-camera"><span class="dot"></span>Camera <b>...</b></div>
+        <div class="chip" id="chip-brain"><span class="dot"></span>Brain <b>...</b></div>
+        <div class="chip" id="chip-ollama"><span class="dot"></span>Ollama <b>...</b></div>
+        <div class="chip" id="chip-airllm"><span class="dot"></span>AirLLM <b>...</b></div>
+      </div>
+      <div class="topbar-actions">
+        <span id="health-updated" class="muted">checking</span>
+        <button id="open-everything" class="pill">Open everything</button>
+      </div>
     </div>
   </header>
 
   <div id="banner" class="banner hidden"></div>
 
-  <main class="grid">
-    <section class="card live">
-      <div class="card-head">
-        <h2>Live view</h2>
-        <a id="download" class="pill" href="/api/snapshot?annotated=1" download="annotated.jpg">Download frame</a>
+  <div class="shell">
+    <nav class="tabs" id="tabs" role="tablist" aria-label="Workspace panels">
+      <button class="tab active" data-panel="live" role="tab" aria-selected="true">Live</button>
+      <button class="tab" data-panel="analyze" role="tab" aria-selected="false">Analyze</button>
+      <button class="tab" data-panel="report" role="tab" aria-selected="false">Report</button>
+      <button class="tab" data-panel="events" role="tab" aria-selected="false">Events</button>
+      <button class="tab" data-panel="memory" role="tab" aria-selected="false">Memory</button>
+      <button class="tab" data-panel="benchmarks" role="tab" aria-selected="false">Benchmarks</button>
+    </nav>
+
+    <main class="layout">
+      <div class="content" id="panels">
+        <section class="card panel active live-panel" data-panel="live" id="panel-live">
+          <div class="card-head">
+            <div>
+              <h2>Live view</h2>
+              <span class="section-note">Detector, tracker, species classifier, and scene state</span>
+            </div>
+            <a id="download" class="pill" href="/api/snapshot?annotated=1" download="annotated.jpg">Download frame</a>
+          </div>
+
+          <div class="stage">
+            <img id="snapshot" alt="Live annotated view">
+            <div id="snapshot-empty" class="empty">
+              <span>Waiting for media</span>
+              <small>Upload a clip, open the sample, or connect a live feed</small>
+            </div>
+            <div class="stage-badges">
+              <span class="badge" id="stage-source">source</span>
+              <span class="badge badge-live"><span class="pulse"></span>live</span>
+            </div>
+          </div>
+
+          <div class="metrics">
+            <div><span>FPS</span><b id="m-fps">-</b></div>
+            <div><span>Latency ms</span><b id="m-latency">-</b></div>
+            <div><span>Tracks</span><b id="m-tracks">-</b></div>
+            <div><span>Admin</span><b id="m-admin">-</b></div>
+          </div>
+
+          <div class="tables">
+            <div class="table-block">
+              <div class="table-head"><h3>Tracks</h3><span class="muted">detector + species</span></div>
+              <div class="table-scroll">
+                <table>
+                  <thead><tr><th>ID</th><th>Label</th><th>Species</th><th>Conf</th><th>Zone</th></tr></thead>
+                  <tbody id="tracks"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="table-block">
+              <div class="table-head"><h3>Zones</h3><span class="muted">occupancy</span></div>
+              <div class="table-scroll">
+                <table>
+                  <thead><tr><th>Zone</th><th>Count</th><th>Labels</th></tr></thead>
+                  <tbody id="zones"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card panel" data-panel="analyze" id="panel-analyze">
+          <div class="card-head">
+            <div>
+              <h2>Analyze media</h2>
+              <span class="section-note">Images and videos become annotated outputs and scene reports</span>
+            </div>
+            <span id="source-current" class="muted">...</span>
+          </div>
+
+          <div class="split">
+            <div class="source-block">
+              <label class="dropzone" for="file">
+                <span class="dropzone-title">Drop or choose an image or video</span>
+                <span class="dropzone-sub">MP4, MOV, AVI, JPG, PNG, WEBP</span>
+                <input id="file" type="file" accept="image/*,video/*">
+              </label>
+              <div class="row">
+                <button id="upload" class="primary">Upload media</button>
+                <button id="analyze-media" class="primary">Analyze media</button>
+              </div>
+              <div class="row">
+                <button id="sample" class="ghost">Laptop sample</button>
+                <button id="webcam" class="ghost">Webcam 0</button>
+              </div>
+              <div class="divider"></div>
+              <label class="field">RTSP or MJPEG URL
+                <input id="feed-url" type="text" placeholder="rtsp://... or http://...">
+              </label>
+              <button id="connect" class="primary wide">Connect live feed</button>
+              <p id="source-status" class="status"></p>
+            </div>
+
+            <div class="job-block">
+              <div class="card-head compact">
+                <h3>Job progress</h3>
+                <span id="job-status" class="muted">No job</span>
+              </div>
+              <div class="progress"><div id="job-progress" class="progress-fill"></div></div>
+              <div class="metrics compact-metrics">
+                <div><span>Duration s</span><b id="job-duration">-</b></div>
+                <div><span>Frames</span><b id="job-frames">-</b></div>
+                <div><span>Species</span><b id="job-species">-</b></div>
+              </div>
+              <div class="video-wrap">
+                <video id="job-video" controls playsinline></video>
+                <div id="job-video-empty" class="empty"><span>Annotated video appears when the job is done</span></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card panel" data-panel="report" id="panel-report">
+          <div class="card-head">
+            <div>
+              <h2>Scene report</h2>
+              <span class="section-note">Structured objects, behaviour, and timeline</span>
+            </div>
+            <button id="refresh-report" class="pill">Refresh</button>
+          </div>
+          <p id="scene-summary" class="summary">No report loaded yet.</p>
+          <div class="table-head"><h3>Detections</h3><span class="muted">report records</span></div>
+          <div class="table-scroll tall">
+            <table>
+              <thead>
+                <tr>
+                  <th>Track</th><th>Species</th><th>Conf</th><th>Behaviour</th>
+                  <th>Speed</th><th>Zone</th><th>Group</th>
+                </tr>
+              </thead>
+              <tbody id="detection-tracks"></tbody>
+            </table>
+          </div>
+          <div class="table-head"><h3>Behaviour timeline</h3><span class="muted">segments</span></div>
+          <div id="behaviour-timeline" class="timeline"></div>
+        </section>
+
+        <section class="card panel" data-panel="events" id="panel-events">
+          <div class="card-head">
+            <div>
+              <h2>Events</h2>
+              <span class="section-note">Evidence-backed activity feed</span>
+            </div>
+            <span id="events-count" class="muted">0</span>
+          </div>
+          <div id="event-list" class="event-list"></div>
+        </section>
+
+        <section class="card panel" data-panel="memory" id="panel-memory">
+          <div class="card-head">
+            <div>
+              <h2>Memory</h2>
+              <span class="section-note">Search events and notes by meaning</span>
+            </div>
+          </div>
+          <form id="memory-form" class="row">
+            <input id="memory-query" type="text" placeholder="Search memories by meaning">
+            <button class="primary" type="submit">Search</button>
+          </form>
+          <div id="memory-results" class="memory-results"></div>
+        </section>
+
+        <section class="card panel" data-panel="benchmarks" id="panel-benchmarks">
+          <div class="card-head">
+            <div><h2>Benchmarks</h2><span class="section-note">Measured local performance</span></div>
+            <span id="bench-time" class="muted"></span>
+          </div>
+          <div id="bench-metrics" class="metrics"></div>
+          <div id="bench-stages"></div>
+        </section>
       </div>
-      <div class="snapshot-wrap">
-        <img id="snapshot" alt="Live annotated view">
-        <div id="snapshot-empty" class="empty">Waiting for media</div>
-      </div>
-      <div class="metrics">
-        <div><span>FPS</span><b id="m-fps">-</b></div>
-        <div><span>Latency ms</span><b id="m-latency">-</b></div>
-        <div><span>Tracks</span><b id="m-tracks">-</b></div>
-        <div><span>Admin</span><b id="m-admin">-</b></div>
-      </div>
-      <div class="tables">
-        <div>
-          <h3>Tracks</h3>
-          <table>
-            <thead><tr><th>ID</th><th>Label</th><th>Conf</th><th>Zone</th></tr></thead>
-            <tbody id="tracks"></tbody>
-          </table>
+
+      <aside class="card chat">
+        <div class="card-head">
+          <div class="chat-title">
+            <span class="status-orb"></span>
+            <div>
+              <h2>Assistant</h2>
+              <span class="section-note">Local voice and task agent</span>
+            </div>
+          </div>
+          <button id="new-chat" class="pill">New chat</button>
         </div>
-        <div>
-          <h3>Zones</h3>
-          <table>
-            <thead><tr><th>Zone</th><th>Count</th><th>Labels</th></tr></thead>
-            <tbody id="zones"></tbody>
-          </table>
+
+        <div class="quick-prompts">
+          <button data-prompt="What is happening in front of the camera?">What is happening?</button>
+          <button data-prompt="What is the animal doing?">Animal behaviour</button>
+          <button data-prompt="List the latest events.">Latest events</button>
         </div>
-      </div>
-    </section>
 
-    <section class="card source">
-      <div class="card-head">
-        <h2>Source</h2>
-        <span id="source-current" class="muted">...</span>
-      </div>
-      <label class="field">Upload image or video
-        <input id="file" type="file" accept="image/*,video/*">
-      </label>
-      <button id="upload" class="primary">Use uploaded media</button>
-      <div class="divider"></div>
-      <label class="field">RTSP or MJPEG URL
-        <input id="feed-url" type="text" placeholder="rtsp://... or http://...">
-      </label>
-      <button id="connect" class="primary">Connect live feed</button>
-      <div class="row">
-        <button id="sample">Laptop sample</button>
-        <button id="webcam">Webcam 0</button>
-      </div>
-      <p id="source-status" class="status"></p>
-    </section>
+        <div id="messages" class="messages"></div>
 
-    <section class="card chat">
-      <div class="card-head">
-        <h2>Chat</h2>
-        <button id="new-chat" class="pill">New chat</button>
-      </div>
-      <div id="messages" class="messages"></div>
-      <form id="chat-form" class="chat-form">
-        <input id="chat-text" type="text" placeholder="Ask about the video, image, or memory" autocomplete="off">
-        <label class="speak"><input id="speak" type="checkbox"> Speak</label>
-        <button id="send" class="primary" type="submit">Send</button>
-      </form>
-      <p id="chat-status" class="status"></p>
-    </section>
+        <form id="chat-form" class="chat-form">
+          <input id="chat-text" type="text" placeholder="Ask about the scene, memory, or an action" autocomplete="off">
+          <div class="chat-controls">
+            <label class="speak"><input id="speak" type="checkbox"> Speak</label>
+            <button id="send" class="primary" type="submit">Send</button>
+          </div>
+        </form>
 
-    <section class="card events">
-      <div class="card-head">
-        <h2>Events</h2>
-        <span id="events-count" class="muted">0</span>
-      </div>
-      <div id="event-list" class="event-list"></div>
-    </section>
+        <div class="voice-row">
+          <button id="voice-button" class="primary voice-button">Hold to talk</button>
+          <span id="voice-status" class="status"></span>
+        </div>
+        <div class="deep-row">
+          <button id="deep-button" class="ghost">Deep 8B</button>
+          <span id="deep-status" class="status">Qwen3-VL 8B, slower but deeper</span>
+        </div>
+        <audio id="voice-audio" class="hidden" controls></audio>
+        <p id="chat-status" class="status"></p>
+      </aside>
+    </main>
+  </div>
 
-    <section class="card memory">
-      <div class="card-head"><h2>Memory</h2></div>
-      <form id="memory-form" class="row">
-        <input id="memory-query" type="text" placeholder="Search memories by meaning">
-        <button class="primary" type="submit">Search</button>
-      </form>
-      <div id="memory-results" class="memory-results"></div>
-    </section>
-
-    <section class="card benchmarks">
-      <div class="card-head">
-        <h2>Benchmarks</h2>
-        <span id="bench-time" class="muted"></span>
-      </div>
-      <div id="bench-metrics" class="metrics"></div>
-      <div id="bench-stages"></div>
-    </section>
-  </main>
-
+  <div id="toasts" class="toasts" aria-live="polite"></div>
   <script src="/static/app.js"></script>
 </body>
 </html>
