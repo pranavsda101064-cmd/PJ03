@@ -6,10 +6,18 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .env
+archive/
+archive.zip
+diff types of animals/
+diff types of animals.zip
 data/admin_faces/
 data/evidence/
 data/db/
 data/uploads/
+data/jobs/
+data/datasets/
+data/training/
+runs/
 models/
 *.engine
 *.pt

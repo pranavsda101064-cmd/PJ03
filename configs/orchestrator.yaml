@@ -23,6 +23,9 @@ roles:
     - name: brain
       command: ["-m", "brain.main"]
       health_url: "http://127.0.0.1:8002/health"
+    - name: airllm
+      command: ["-m", "brain.airllm_service"]
+      health_url: "http://127.0.0.1:8010/health"
   laptop:
     - name: perception
       command: ["-m", "perception.main"]
@@ -30,6 +33,9 @@ roles:
     - name: brain
       command: ["-m", "brain.main"]
       health_url: "http://127.0.0.1:8002/health"
+    - name: airllm
+      command: ["-m", "brain.airllm_service"]
+      health_url: "http://127.0.0.1:8010/health"
     - name: dashboard
       command: ["-m", "dashboard.server"]
       health_url: "http://127.0.0.1:8501/health"

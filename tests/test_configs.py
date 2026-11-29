@@ -30,8 +30,10 @@ def test_perception_config():
     cfg = load_perception()
     assert cfg.camera.target_fps == 15
     assert cfg.camera.type == "file"
-    assert cfg.detector.classes == []
+    assert cfg.detector.mode == "custom"
+    assert "person" in cfg.detector.classes
     assert cfg.detector.device == "cpu"
+    assert cfg.classifier.enabled is True
     assert cfg.face.consecutive_matches == 3
     assert cfg.events.clip_seconds == 10
     assert cfg.pose.max_hz == 2
@@ -42,6 +44,8 @@ def test_brain_config():
     assert cfg.llm.backend == "ollama"
     assert cfg.llm.keep_alive == 60
     assert cfg.llm.vision_model == "qwen3-vl:8b-instruct"
+    assert cfg.llm.deep_vision_model == "qwen3-vl:8b-instruct"
+    assert cfg.llm.task_model == "qwen3:4b-instruct-2507-q4_K_M"
     assert cfg.llm.num_ctx == 4096
     assert cfg.tts.voice == "af_heart"
     assert cfg.stt.mode == "push_to_talk"

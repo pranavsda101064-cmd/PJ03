@@ -2,18 +2,36 @@ llm:
   backend: ollama
   host: "http://127.0.0.1:11434"
   text_model: "qwen2.5:3b"
+  task_model: "qwen3:4b-instruct-2507-q4_K_M"
   vision_model: "qwen3-vl:8b-instruct"
+  deep_vision_model: "qwen3-vl:8b-instruct"
   keep_alive: 60
   vram_budget_gb: 3.6
   timeout_s: 300.0
   system_prompt: brain/prompts/system.md
   max_tokens: 128
+  task_max_tokens: 256
+  vision_max_tokens: 96
   temperature: 0.3
+  vision_temperature: 0.1
   num_ctx: 4096
+  vision_num_ctx: 2048
+  deep_vision_num_ctx: 2048
+  deep_vision_max_tokens: 96
+  text_num_gpu: null
+  task_num_gpu: null
+  vision_num_gpu: 0
+  deep_vision_num_gpu: 0
+  task_keep_alive: 60
+  vision_keep_alive: 60
+  deep_vision_keep_alive: 60
+  task_coexist_with_vision: false
 vision:
-  max_side: 512
+  max_side: 320
   cache_s: 5.0
   jpeg_quality: 85
+  temporal_max_frames: 2
+  temporal_panel_side: 192
 stt:
   model: small
   compute_type: int8

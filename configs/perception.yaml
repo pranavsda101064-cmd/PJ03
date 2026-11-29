@@ -8,10 +8,14 @@ camera:
   blur_threshold: 60.0
   blur_downscale: 320
 detector:
-  weights: yolo11n.pt
+  mode: custom          # coco, custom, world, yoloe
+  weights: models/detector_v2_best.pt
+  world_weights: yolov8s-worldv2.pt
+  yoloe_weights: yoloe-11s-seg.pt
+  prompts: []           # open-vocabulary prompts for world or yoloe mode
   imgsz: 480
   conf: 0.35
-  classes: []           # empty means all COCO classes, needed for arbitrary uploads
+  classes: [person, elephant, cow, tiger, lion, deer, dog, cat, bear, zebra, giraffe, horse, sheep]
   device: cpu
 tracker:
   type: bytetrack
@@ -46,4 +50,27 @@ events:
   save_clips: true
   clip_fps: 15.0
   clip_max_side: 640
-  important_events: [person_enter, admin_seen, unknown_person, loud_sound]
+  important_events: [person_enter, animal_enter, admin_seen, unknown_person, loud_sound]
+behaviour:
+  enabled: true
+  window_s: 2.0
+  stationary_speed: 0.01
+  running_speed: 0.12
+  group_distance: 0.18
+  interaction_distance: 0.12
+  min_track_frames: 5
+jobs:
+  enabled: true
+  directory: data/jobs
+  analysis_fps: 5.0
+  max_side: 960
+  jpeg_quality: 85
+  keep_days: 7
+classifier:
+  enabled: true
+  weights: models/classifier_animals92.pt
+  imgsz: 224
+  device: cpu
+  min_conf: 0.35
+  every_n_frames: 10
+  target_labels: [elephant, cow, dog, cat, bear, zebra, giraffe, horse, sheep, tiger, lion, deer]

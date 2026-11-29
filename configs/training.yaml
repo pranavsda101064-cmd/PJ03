@@ -1,0 +1,52 @@
+dataset:
+  root: data/datasets
+  yaml: data/datasets/detector_coco/data.yaml
+  classes:
+    - person
+    - elephant
+    - cow
+    - tiger
+    - lion
+    - deer
+    - dog
+    - cat
+    - bear
+    - zebra
+    - giraffe
+    - horse
+    - sheep
+  sources:
+    coco:
+      enabled: true
+      url: https://images.cocodataset.org/zips
+      annotations: https://images.cocodataset.org/annotations/annotations_trainval2017.zip
+    open_images:
+      enabled: false
+      subset: null
+    crowdhuman:
+      enabled: false
+  max_images_per_class: 4000
+  val_fraction: 0.15
+  test_fraction: 0.05
+detector:
+  base_weights: yolo11n.pt
+  imgsz: 640
+  epochs: 10
+  batch: 4
+  device: 0
+  freeze: 0
+  patience: 5
+  workers: 2
+  amp: true
+  project: runs/detect
+  name: detector_v2
+  export_onnx: true
+  export_imgsz: 640
+vlm:
+  enabled: false
+  base_model: Qwen/Qwen3-VL-2B-Instruct
+  output_dir: data/training/vlm_lora
+  epochs: 1
+  batch: 1
+  learning_rate: 0.0002
+  max_samples: 2000

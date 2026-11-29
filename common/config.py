@@ -42,9 +42,13 @@ class CameraConfig(BaseModel):
 
 
 class DetectorConfig(BaseModel):
-    """Object detector settings."""
+    """Object detector settings and optional open-vocabulary mode."""
 
-    weights: str
+    mode: Literal["coco", "custom", "world", "yoloe"] = "coco"
+    weights: str = "yolo11n.pt"
+    world_weights: str = "yolov8s-worldv2.pt"
+    yoloe_weights: str = "yoloe-11s-seg.pt"
+    prompts: list[str] = Field(default_factory=list)
     imgsz: int = 640
     conf: float = 0.35
     classes: list[str] = Field(default_factory=list)
@@ -101,6 +105,56 @@ class EventsConfig(BaseModel):
     )
 
 
+class BehaviourConfig(BaseModel):
+    """Track kinematics, grouping, and interaction settings."""
+
+    enabled: bool = True
+    window_s: float = 2.0
+    stationary_speed: float = 0.01
+    running_speed: float = 0.12
+    group_distance: float = 0.18
+    interaction_distance: float = 0.12
+    min_track_frames: int = 5
+
+
+class JobsConfig(BaseModel):
+    """Offline media analysis job settings."""
+
+    enabled: bool = True
+    directory: str = "data/jobs"
+    analysis_fps: float = 5.0
+    max_side: int = 960
+    jpeg_quality: int = 85
+    keep_days: int = 7
+
+
+class ClassifierConfig(BaseModel):
+    """Species classifier settings for detector crops."""
+
+    enabled: bool = False
+    weights: str = "models/classifier_animals92.pt"
+    imgsz: int = 224
+    device: str = "cpu"
+    min_conf: float = 0.35
+    every_n_frames: int = 10
+    target_labels: list[str] = Field(
+        default_factory=lambda: [
+            "elephant",
+            "cow",
+            "dog",
+            "cat",
+            "bear",
+            "zebra",
+            "giraffe",
+            "horse",
+            "sheep",
+            "tiger",
+            "lion",
+            "deer",
+        ]
+    )
+
+
 class PerceptionConfig(BaseModel):
     """Full perception node configuration."""
 
@@ -111,22 +165,41 @@ class PerceptionConfig(BaseModel):
     pose: PoseConfig
     zones: dict[str, list[list[float]]] = Field(default_factory=dict)
     events: EventsConfig
+    behaviour: BehaviourConfig = Field(default_factory=BehaviourConfig)
+    jobs: JobsConfig = Field(default_factory=JobsConfig)
+    classifier: ClassifierConfig = Field(default_factory=ClassifierConfig)
 
 
 class LLMConfig(BaseModel):
-    """Language model backend settings."""
+    """Language model backend settings with separate task and vision roles."""
 
     backend: str = "ollama"
     host: str
     text_model: str
+    task_model: str = "qwen3:4b-instruct-2507-q4_K_M"
     vision_model: str
+    deep_vision_model: str = "qwen3-vl:8b-instruct"
     keep_alive: int = 0
     vram_budget_gb: float = 3.6
     timeout_s: float = 180.0
     system_prompt: str = "brain/prompts/system.md"
     max_tokens: int = 256
+    task_max_tokens: int = 256
+    vision_max_tokens: int = 256
     temperature: float = 0.3
+    vision_temperature: float = 0.1
     num_ctx: int = 4096
+    vision_num_ctx: int = 8192
+    deep_vision_num_ctx: int = 8192
+    deep_vision_max_tokens: int = 256
+    text_num_gpu: int | None = None
+    task_num_gpu: int | None = 0
+    vision_num_gpu: int | None = None
+    deep_vision_num_gpu: int | None = 20
+    task_keep_alive: int = 60
+    vision_keep_alive: int = 0
+    deep_vision_keep_alive: int = 0
+    task_coexist_with_vision: bool = False
 
 
 class VisionConfig(BaseModel):
@@ -135,6 +208,8 @@ class VisionConfig(BaseModel):
     max_side: int = 640
     cache_s: float = 5.0
     jpeg_quality: int = 85
+    temporal_max_frames: int = 4
+    temporal_panel_side: int = 256
 
 
 class STTConfig(BaseModel):
@@ -280,6 +355,56 @@ class AirLLMConfig(BaseModel):
     timeout_s: float = 900.0
 
 
+class DatasetConfig(BaseModel):
+    """Dataset preparation settings."""
+
+    root: str = "data/datasets"
+    yaml: str = "data/datasets/humans_animals/data.yaml"
+    classes: list[str] = Field(default_factory=list)
+    sources: dict[str, Any] = Field(default_factory=dict)
+    max_images_per_class: int = 4000
+    val_fraction: float = 0.15
+    test_fraction: float = 0.05
+
+
+class TrainDetectorConfig(BaseModel):
+    """YOLO fine-tuning settings."""
+
+    base_weights: str = "yolo11n.pt"
+    imgsz: int = 640
+    epochs: int = 50
+    batch: int = 4
+    device: str | int = 0
+    freeze: int = 10
+    patience: int = 10
+    workers: int = 2
+    amp: bool = True
+    project: str = "runs/detect"
+    name: str = "humans_animals"
+    export_onnx: bool = True
+    export_imgsz: int = 640
+
+
+class VlmTrainConfig(BaseModel):
+    """Optional VLM LoRA settings, disabled by default on 4 GB."""
+
+    enabled: bool = False
+    base_model: str = "Qwen/Qwen3-VL-2B-Instruct"
+    output_dir: str = "data/training/vlm_lora"
+    epochs: int = 1
+    batch: int = 1
+    learning_rate: float = 0.0002
+    max_samples: int = 2000
+
+
+class TrainingConfig(BaseModel):
+    """Full dataset and training configuration."""
+
+    dataset: DatasetConfig
+    detector: TrainDetectorConfig
+    vlm: VlmTrainConfig = Field(default_factory=VlmTrainConfig)
+
+
 class ServiceConfig(BaseModel):
     """One supervised service command and health URL."""
 
@@ -350,3 +475,8 @@ def load_airllm(path: str | Path | None = None) -> AirLLMConfig:
 def load_orchestrator(path: str | Path | None = None) -> OrchestratorConfig:
     """Load and validate orchestrator.yaml."""
     return OrchestratorConfig.model_validate(load_yaml(path or CONFIG_DIR / "orchestrator.yaml"))
+
+
+def load_training(path: str | Path | None = None) -> TrainingConfig:
+    """Load and validate training.yaml."""
+    return TrainingConfig.model_validate(load_yaml(path or CONFIG_DIR / "training.yaml"))

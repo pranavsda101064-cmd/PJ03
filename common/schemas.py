@@ -26,6 +26,12 @@ class Track(BaseModel):
     box: list[float] = Field(min_length=4, max_length=4)
     zone: str | None = None
     age_frames: int = 0
+    behaviour: str | None = None
+    speed: float = 0.0
+    direction: str | None = None
+    group_id: int | None = None
+    species: str | None = None
+    species_conf: float | None = None
 
 
 class FaceResult(BaseModel):
@@ -74,6 +80,83 @@ class State(BaseModel):
     admin_present: bool = False
     zones: dict[str, ZoneSummary] = Field(default_factory=dict)
     last_events: list[Event] = Field(default_factory=list)
+
+
+class TrackSummary(BaseModel):
+    """Aggregate facts about one tracked object over a media item."""
+
+    track_id: int
+    label: str
+    first_ts: float
+    last_ts: float
+    frames: int = 0
+    zones: list[str] = Field(default_factory=list)
+    behaviour: str = "unknown"
+    max_speed: float = 0.0
+    path: list[list[float]] = Field(default_factory=list)
+
+
+class BehaviourSegment(BaseModel):
+    """One continuous behaviour label for a track."""
+
+    track_id: int
+    label: str
+    behaviour: str
+    start_ts: float
+    end_ts: float
+
+
+class SceneReport(BaseModel):
+    """Full structured description of an image, video, or live segment."""
+
+    id: str
+    kind: Literal["image", "video", "live"] = "video"
+    media_path: str | None = None
+    started_ts: float = 0.0
+    finished_ts: float | None = None
+    duration_s: float | None = None
+    frames: int = 0
+    fps: float | None = None
+    objects: list[TrackSummary] = Field(default_factory=list)
+    segments: list[BehaviourSegment] = Field(default_factory=list)
+    events: list[Event] = Field(default_factory=list)
+    zones: dict[str, ZoneSummary] = Field(default_factory=dict)
+    summary: str = ""
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class JobStatus(BaseModel):
+    """State of one offline media analysis job."""
+
+    id: str
+    kind: Literal["image", "video"] = "video"
+    path: str
+    status: Literal["queued", "running", "done", "failed", "cancelled"] = "queued"
+    progress: float = 0.0
+    message: str = ""
+    created_ts: float = 0.0
+    finished_ts: float | None = None
+    report: SceneReport | None = None
+    annotated_path: str | None = None
+    thumbnail_path: str | None = None
+    error: str | None = None
+
+
+class FrameSample(BaseModel):
+    """One JPEG frame returned for temporal vision."""
+
+    ts: float
+    image_base64: str
+    width: int = 0
+    height: int = 0
+
+
+class UiAction(BaseModel):
+    """One dashboard action requested by the agent."""
+
+    type: str
+    payload: dict[str, Any] = Field(default_factory=dict)
+    created_ts: float = 0.0
 
 
 class Transcript(BaseModel):
