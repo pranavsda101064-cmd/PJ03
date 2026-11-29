@@ -1,0 +1,15 @@
+network:
+  perception:
+    host: 127.0.0.1
+perception:
+  camera:
+    type: auto
+    index: -1
+    probe_max: 8
+    backend: auto
+  detector:
+    device: cpu
+  pose:
+    yolo_device: cpu
+  classifier:
+    device: cpu

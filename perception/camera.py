@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 from collections import deque
+from pathlib import Path
 from typing import Any
 
 import cv2
@@ -36,26 +38,93 @@ class ThreadedCamera(CameraSource):
         self._thread = threading.Thread(target=self._run, name="camera", daemon=True)
         self._thread.start()
 
+    def _capture(self, target: Any, backend: str | None = None) -> cv2.VideoCapture | None:
+        """Open a capture target with the best available backend."""
+        backend = (backend or self.cfg.backend or "auto").lower()
+        if backend == "gstreamer":
+            preferences = [getattr(cv2, "CAP_GSTREAMER", cv2.CAP_ANY)]
+        elif backend == "dshow":
+            preferences = [getattr(cv2, "CAP_DSHOW", cv2.CAP_ANY)]
+        elif backend == "v4l2":
+            preferences = [getattr(cv2, "CAP_V4L2", cv2.CAP_ANY)]
+        else:
+            preferences = [cv2.CAP_ANY]
+            if sys.platform.startswith("win"):
+                preferences.insert(0, getattr(cv2, "CAP_DSHOW", cv2.CAP_ANY))
+            elif sys.platform.startswith("linux"):
+                preferences.insert(0, getattr(cv2, "CAP_V4L2", cv2.CAP_ANY))
+        seen: set[int] = set()
+        for preference in preferences:
+            if preference in seen:
+                continue
+            seen.add(preference)
+            try:
+                cap = cv2.VideoCapture(target, preference)
+            except Exception:
+                cap = None
+            if cap is not None and cap.isOpened():
+                try:
+                    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                except Exception:
+                    pass
+                return cap
+            if cap is not None:
+                cap.release()
+        return None
+
+    def _open_webcam(self, index: int) -> cv2.VideoCapture | None:
+        """Open one webcam index and confirm a frame can be read."""
+        cap = self._capture(index)
+        if cap is None:
+            return None
+        try:
+            ok, frame = cap.read()
+            if ok and frame is not None and getattr(frame, "size", 0) > 0:
+                return cap
+        except Exception:
+            pass
+        cap.release()
+        return None
+
+    def _probe_webcam(self) -> cv2.VideoCapture | None:
+        """Probe configured and common webcam indices."""
+        start = self.cfg.index if self.cfg.index >= 0 else 0
+        for index in range(start, start + max(1, self.cfg.probe_max)):
+            cap = self._open_webcam(index)
+            if cap is not None:
+                return cap
+        return None
+
+    def _open_url(self, url: str, backend: str | None = None) -> cv2.VideoCapture | None:
+        """Open an RTSP or MJPEG URL, optionally through a GStreamer pipeline."""
+        if self.cfg.pipeline:
+            return self._capture(self.cfg.pipeline, backend or "gstreamer")
+        return self._capture(url, backend)
+
     def _open(self) -> cv2.VideoCapture | None:
-        """Open the configured capture source, returning None on failure."""
+        """Open the configured source, falling back automatically when needed."""
+        if self.cfg.type == "auto":
+            cap = self._probe_webcam()
+            if cap is not None:
+                return cap
+            if self.cfg.url:
+                cap = self._open_url(self.cfg.url)
+                if cap is not None:
+                    return cap
+            if self.cfg.file and Path(self.cfg.file).is_file():
+                return self._capture(self.cfg.file)
+            return None
         if self.cfg.type in ("rtsp", "mjpeg"):
             if not self.cfg.url:
                 return None
-            cap = cv2.VideoCapture(self.cfg.url)
-        elif self.cfg.type == "file":
+            return self._open_url(self.cfg.url)
+        if self.cfg.type == "file":
             if not self.cfg.file:
                 return None
-            cap = cv2.VideoCapture(self.cfg.file)
-        else:
-            cap = cv2.VideoCapture(self.cfg.index)
-        try:
-            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-        except Exception:
-            pass
-        if not cap.isOpened():
-            cap.release()
-            return None
-        return cap
+            return self._capture(self.cfg.file)
+        if self.cfg.index < 0:
+            return self._probe_webcam()
+        return self._open_webcam(self.cfg.index)
 
     def _backoff(self, attempt: int) -> None:
         """Sleep with capped exponential backoff based on the config."""

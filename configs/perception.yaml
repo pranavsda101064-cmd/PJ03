@@ -1,8 +1,11 @@
 camera:
-  type: file            # laptop only: local clip until a webcam is available; switch to webcam with index
+  type: auto            # auto probes a webcam, then RTSP, then the file below
   url: "rtsp://PHONE_IP:PORT/stream"
   file: "data/evidence/laptop_camera.mp4"
-  index: 0
+  index: -1             # -1 means auto-probe webcam indices
+  probe_max: 8
+  backend: auto
+  pipeline: null
   target_fps: 15
   reconnect_s: 2
   blur_threshold: 60.0

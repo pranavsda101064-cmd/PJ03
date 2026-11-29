@@ -1,0 +1,18 @@
+network:
+  perception:
+    host: 0.0.0.0
+    port: 8001
+perception:
+  camera:
+    type: auto
+    index: -1
+    probe_max: 8
+    backend: auto
+  detector:
+    device: "0"
+    imgsz: 640
+  pose:
+    yolo_device: "0"
+    max_hz: 5
+  classifier:
+    device: "0"

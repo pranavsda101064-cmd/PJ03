@@ -139,3 +139,14 @@ def test_webcam_optional():
         assert wait_for(lambda: cam.read()[0], timeout=5.0)
     finally:
         cam.close()
+
+def test_auto_camera_falls_back_to_file(tmp_path, monkeypatch):
+    video = make_video(tmp_path / "auto.avi")
+    monkeypatch.setattr(ThreadedCamera, "_probe_webcam", lambda self: None)
+    cfg = CameraConfig(type="auto", file=str(video), target_fps=30, reconnect_s=0.1)
+    cam = ThreadedCamera(cfg)
+    try:
+        assert wait_for(lambda: cam.read()[0])
+        assert cam.read()[1] is not None
+    finally:
+        cam.close()

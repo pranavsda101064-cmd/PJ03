@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import signal
 import subprocess
 import sys
@@ -12,11 +13,13 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlparse
 
 import httpx
 
-from common.config import OrchestratorConfig, ServiceConfig, load_network, load_orchestrator
+from common.config import NetworkConfig, OrchestratorConfig, ServiceConfig, load_network, load_orchestrator
 from common.logging_setup import configure_logging
+from common.runtime import detect_runtime
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LOGGER = logging.getLogger("orchestrator")
@@ -150,19 +153,63 @@ class Supervisor:
             stop_event.wait(self.cfg.health.interval_s)
 
 
+def _reachable_jetson(network: NetworkConfig) -> str | None:
+    """Return the first reachable Jetson perception URL."""
+    headers = {"Authorization": f"Bearer {network.auth_token}"}
+    candidates = [network.jetson_url, *network.jetson_candidates]
+    seen: set[str] = set()
+    for url in candidates:
+        base = (url or "").rstrip("/")
+        if not base or base in seen:
+            continue
+        seen.add(base)
+        parsed = urlparse(base)
+        if parsed.hostname in {"127.0.0.1", "localhost", "::1"}:
+            continue
+        try:
+            response = httpx.get(base + "/health", headers=headers, timeout=2.0)
+            if response.status_code == 200:
+                return base
+        except Exception:
+            continue
+    return None
+
+
+def resolve_role(requested: str, network: NetworkConfig) -> str:
+    """Resolve the auto role for Jetson or laptop."""
+    if requested != "auto":
+        return requested
+    runtime = detect_runtime()
+    if runtime.is_jetson:
+        os.environ.setdefault("PJ03_PROFILE", "jetson")
+        return "jetson"
+    remote = _reachable_jetson(network)
+    if remote:
+        os.environ["PJ03_JETSON_URL"] = remote
+        return "brain-node"
+    return "laptop"
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point for the orchestrator."""
     parser = argparse.ArgumentParser(description="PJ03 orchestrator")
-    parser.add_argument("--role", required=True, help="perception, brain, or all")
+    parser.add_argument(
+        "--role",
+        required=True,
+        help="auto, jetson, brain-node, perception, brain, all, or laptop",
+    )
     args = parser.parse_args(argv)
 
     configure_logging()
     cfg = load_orchestrator()
     network = load_network()
-    if args.role not in cfg.roles:
-        print(f"unknown role {args.role}; choices: {', '.join(cfg.roles)}")
+    role = resolve_role(args.role, network)
+    if args.role == "auto":
+        LOGGER.info("auto role resolved to %s", role)
+    if role not in cfg.roles:
+        print(f"unknown role {role}; choices: {', '.join(cfg.roles)}")
         return 2
-    supervisor = Supervisor(cfg.roles[args.role], cfg, token=network.auth_token)
+    supervisor = Supervisor(cfg.roles[role], cfg, token=network.auth_token)
     stop = threading.Event()
 
     def _handle(signum, frame):

@@ -25,6 +25,20 @@ The laptop is the only machine. Perception, brain, dashboard, Ollama, memory, an
 
 Open http://127.0.0.1:8501. The script starts the laptop orchestrator role, which supervises perception on 127.0.0.1:8001, brain on 127.0.0.1:8002, and the dashboard on 127.0.0.1:8501.
 
+Auto mode detects the machine, probes the webcam, and chooses the right role:
+
+```powershell
+.\scripts\run_auto.ps1
+```
+
+Or directly:
+
+```powershell
+.\.venv\Scripts\python.exe -m orchestrator.run --role auto
+```
+
+On a laptop with no Jetson it runs locally. On a laptop with a reachable Jetson it runs the brain and dashboard and uses the Jetson perception node. On a Jetson it runs perception only. Webcam sources are auto-probed before RTSP and file fallback.
+
 Push to talk:
 ```
 .\.venv\Scripts\python.exe scripts\talk.py --seconds 6

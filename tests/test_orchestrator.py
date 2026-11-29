@@ -61,7 +61,7 @@ def wait_for(supervisor: Supervisor, predicate, timeout: float = 12.0) -> bool:
 
 def test_load_orchestrator_roles():
     cfg = load_orchestrator()
-    assert {"perception", "brain", "all", "laptop"} <= set(cfg.roles)
+    assert {"perception", "brain", "jetson", "brain-node", "all", "laptop"} <= set(cfg.roles)
     assert cfg.roles["perception"][0].command == ["-m", "perception.main"]
     assert cfg.roles["brain"][0].command == ["-m", "brain.main"]
     assert len(cfg.roles["all"]) == 3

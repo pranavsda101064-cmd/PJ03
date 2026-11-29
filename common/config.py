@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, Field
 
+from common.runtime import selected_profile
+
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "configs"
+PROFILE_DIR = CONFIG_DIR / "profiles"
 
 
 class Endpoint(BaseModel):
@@ -26,15 +30,24 @@ class NetworkConfig(BaseModel):
     dashboard: Endpoint = Field(default_factory=lambda: Endpoint(host="127.0.0.1", port=8501))
     jetson_url: str
     auth_token: str
+    jetson_candidates: list[str] = Field(
+        default_factory=lambda: [
+            "http://192.168.55.1:8001",
+            "http://pj03-jetson.local:8001",
+        ]
+    )
 
 
 class CameraConfig(BaseModel):
     """Camera source selection and timing."""
 
-    type: Literal["rtsp", "mjpeg", "file", "webcam"]
+    type: Literal["auto", "rtsp", "mjpeg", "file", "webcam"] = "auto"
     url: str | None = None
     file: str | None = None
-    index: int = 0
+    index: int = -1
+    probe_max: int = 8
+    backend: str = "auto"
+    pipeline: str | None = None
     target_fps: int = 15
     reconnect_s: float = 2.0
     blur_threshold: float = 60.0
@@ -447,19 +460,62 @@ def load_yaml(path: str | Path) -> dict[str, Any]:
     return data
 
 
-def load_network(path: str | Path | None = None) -> NetworkConfig:
-    """Load and validate network.yaml."""
-    return NetworkConfig.model_validate(load_yaml(path or CONFIG_DIR / "network.yaml"))
+def deep_merge(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
+    """Recursively merge an overlay mapping into a base mapping."""
+    result = dict(base)
+    for key, value in overlay.items():
+        if isinstance(value, dict) and isinstance(result.get(key), dict):
+            result[key] = deep_merge(result[key], value)
+        else:
+            result[key] = value
+    return result
 
 
-def load_perception(path: str | Path | None = None) -> PerceptionConfig:
-    """Load and validate perception.yaml."""
-    return PerceptionConfig.model_validate(load_yaml(path or CONFIG_DIR / "perception.yaml"))
+def _profile(profile: str | None = None) -> str:
+    """Return the active profile name."""
+    return selected_profile(profile)
 
 
-def load_brain(path: str | Path | None = None) -> BrainConfig:
-    """Load and validate brain.yaml."""
-    return BrainConfig.model_validate(load_yaml(path or CONFIG_DIR / "brain.yaml"))
+def _load_section(
+    file_name: str,
+    section: str,
+    path: str | Path | None = None,
+    profile: str | None = None,
+) -> dict[str, Any]:
+    """Load a base config and merge the matching profile section."""
+    data = load_yaml(path or CONFIG_DIR / file_name)
+    profile_name = _profile(profile)
+    overlay_path = PROFILE_DIR / f"{profile_name}.yaml"
+    if overlay_path.is_file():
+        overlay = load_yaml(overlay_path).get(section)
+        if isinstance(overlay, dict):
+            data = deep_merge(data, overlay)
+    if section == "network":
+        override = os.environ.get("PJ03_JETSON_URL")
+        if override:
+            data["jetson_url"] = override
+    return data
+
+
+def load_network(path: str | Path | None = None, profile: str | None = None) -> NetworkConfig:
+    """Load and validate network.yaml with profile overrides."""
+    return NetworkConfig.model_validate(
+        _load_section("network.yaml", "network", path=path, profile=profile)
+    )
+
+
+def load_perception(path: str | Path | None = None, profile: str | None = None) -> PerceptionConfig:
+    """Load and validate perception.yaml with profile overrides."""
+    return PerceptionConfig.model_validate(
+        _load_section("perception.yaml", "perception", path=path, profile=profile)
+    )
+
+
+def load_brain(path: str | Path | None = None, profile: str | None = None) -> BrainConfig:
+    """Load and validate brain.yaml with profile overrides."""
+    return BrainConfig.model_validate(
+        _load_section("brain.yaml", "brain", path=path, profile=profile)
+    )
 
 
 def load_memory(path: str | Path | None = None) -> MemoryConfig:
@@ -472,9 +528,11 @@ def load_airllm(path: str | Path | None = None) -> AirLLMConfig:
     return AirLLMConfig.model_validate(load_yaml(path or CONFIG_DIR / "airllm.yaml"))
 
 
-def load_orchestrator(path: str | Path | None = None) -> OrchestratorConfig:
-    """Load and validate orchestrator.yaml."""
-    return OrchestratorConfig.model_validate(load_yaml(path or CONFIG_DIR / "orchestrator.yaml"))
+def load_orchestrator(path: str | Path | None = None, profile: str | None = None) -> OrchestratorConfig:
+    """Load and validate orchestrator.yaml with profile overrides."""
+    return OrchestratorConfig.model_validate(
+        _load_section("orchestrator.yaml", "orchestrator", path=path, profile=profile)
+    )
 
 
 def load_training(path: str | Path | None = None) -> TrainingConfig:

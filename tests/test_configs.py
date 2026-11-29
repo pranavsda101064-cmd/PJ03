@@ -29,7 +29,8 @@ def test_network_config():
 def test_perception_config():
     cfg = load_perception()
     assert cfg.camera.target_fps == 15
-    assert cfg.camera.type == "file"
+    assert cfg.camera.type == "auto"
+    assert cfg.camera.index == -1
     assert cfg.detector.mode == "custom"
     assert "person" in cfg.detector.classes
     assert cfg.detector.device == "cpu"

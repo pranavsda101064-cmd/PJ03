@@ -1,0 +1,12 @@
+pydantic>=2.9
+PyYAML>=6.0
+numpy>=1.24
+psutil>=5.9
+requests>=2.31
+ultralytics>=8.3
+lap>=0.5.12
+fastapi>=0.110
+uvicorn[standard]>=0.29
+websockets>=12
+httpx>=0.27
+python-multipart>=0.0.9
