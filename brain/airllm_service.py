@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import gc
 import json
+import struct
 import threading
 import time
 from io import BytesIO
@@ -33,6 +34,47 @@ class AirLLMEngine:
     @property
     def loaded(self) -> bool:
         return self._model is not None
+
+    @staticmethod
+    def _shard_complete(path: Path) -> bool:
+        """Validate the safetensors header and required payload length."""
+        try:
+            size = path.stat().st_size
+            if size < 16:
+                return False
+            with path.open("rb") as handle:
+                raw = handle.read(8)
+                if len(raw) != 8:
+                    return False
+                header_size = struct.unpack("<Q", raw)[0]
+                if header_size <= 0 or header_size > 100_000_000:
+                    return False
+                header = json.loads(handle.read(header_size).decode("utf-8"))
+            ends = [
+                int(value[1])
+                for key, value in header.items()
+                if key != "__metadata__" and isinstance(value, list) and len(value) >= 2
+            ]
+            if not ends:
+                return False
+            return size >= 8 + header_size + max(ends)
+        except Exception:
+            return False
+
+    def weights_ready(self) -> bool:
+        """Return True only when every safetensors shard is complete."""
+        model_path = Path(self.cfg.model_path)
+        index_path = model_path / "model.safetensors.index.json"
+        if not index_path.is_file():
+            return False
+        try:
+            index = json.loads(index_path.read_text(encoding="utf-8"))
+            shards = sorted(set(index.get("weight_map", {}).values()))
+        except Exception:
+            return False
+        if not shards:
+            return False
+        return all(self._shard_complete(model_path / shard) for shard in shards)
 
     def _unload_ollama(self) -> None:
         try:
@@ -179,7 +221,12 @@ def create_app(engine: Any) -> FastAPI:
 
     @app.get("/health")
     def health() -> dict[str, Any]:
-        return {"status": "ok", "model_loaded": bool(getattr(engine, "loaded", False))}
+        ready = bool(getattr(engine, "weights_ready", lambda: False)())
+        return {
+            "status": "ok",
+            "model_loaded": bool(getattr(engine, "loaded", False)),
+            "weights_ready": ready,
+        }
 
     @app.post("/analyze")
     def analyze(body: AnalyzeBody) -> dict[str, Any]:

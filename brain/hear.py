@@ -355,6 +355,35 @@ class Hearing:
 
         return HearingResult(transcripts=transcripts, events=[], loud=False, sound=[])
 
+    def process_audio(
+        self,
+        audio: np.ndarray,
+        sample_rate: int,
+        ts: float | None = None,
+    ) -> HearingResult:
+        """Resample a buffer to the config rate and process it."""
+        clip = np.asarray(audio, dtype=np.float32).reshape(-1)
+        if clip.size == 0:
+            return HearingResult()
+        target = int(self.audio_cfg.sample_rate)
+        if sample_rate != target:
+            clip = MicAudioSource._resample(clip, int(sample_rate), target)
+        return self.process(clip, ts=ts)
+
+    def process_file(self, path: str | Path, ts: float | None = None) -> HearingResult:
+        """Read an audio file locally, resample it, and process it."""
+        try:
+            import soundfile as sf
+
+            data, sample_rate = sf.read(str(path), dtype="float32", always_2d=False)
+        except Exception:
+            LOGGER.exception("failed to read audio file %s", path)
+            return HearingResult()
+        clip = np.asarray(data, dtype=np.float32)
+        if clip.ndim == 2:
+            clip = clip.mean(axis=1)
+        return self.process_audio(clip.reshape(-1), int(sample_rate), ts=ts)
+
     def listen(self, seconds: float | None = None) -> HearingResult:
         """Record from the microphone and process the result."""
         duration = seconds if seconds is not None else self.stt_cfg.max_utterance_s

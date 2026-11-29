@@ -30,8 +30,10 @@ class FakeBackend:
         self.unloaded = []
         self.chats = []
 
-    def chat(self, messages, tools=None, model=None):
-        self.chats.append({"model": model, "messages": messages, "tools": tools})
+    def chat(self, messages, tools=None, model=None, options=None, keep_alive=None):
+        self.chats.append(
+            {"model": model, "messages": messages, "tools": tools, "options": options, "keep_alive": keep_alive}
+        )
         return LLMReply(text="ok", model=model)
 
     def unload(self, model):
@@ -64,6 +66,87 @@ def test_chat_routes_model_and_clears_current_with_keep_alive_zero():
     assert manager._current is None
 
 
+def test_model_for_task_returns_task_model():
+    cfg = load_brain().llm
+    manager = ModelManager(cfg, backend=FakeBackend())
+    assert manager.model_for("task") == cfg.task_model
+    assert manager.model_for("text") == cfg.text_model
+    assert manager.model_for("vision") == cfg.vision_model
+
+
+def test_task_cpu_coexists_with_gpu_vision():
+    cfg = load_brain().llm
+    cfg.keep_alive = 60
+    cfg.task_num_gpu = 0
+    cfg.task_coexist_with_vision = True
+    backend = FakeBackend()
+    manager = ModelManager(cfg, backend=backend)
+    assert manager.acquire("vision") == cfg.vision_model
+    assert manager.acquire("task") == cfg.task_model
+    assert backend.unloaded == []
+    assert manager._current_gpu == cfg.vision_model
+    assert manager._current_cpu == cfg.task_model
+    assert manager.acquire("vision") == cfg.vision_model
+    assert backend.unloaded == []
+    reply = manager.chat("task", [{"role": "user", "content": "pick a tool"}])
+    assert reply.model == cfg.task_model
+    assert backend.chats[-1]["options"]["num_gpu"] == 0
+    assert manager._current_gpu == cfg.vision_model
+
+
+def test_task_and_vision_swap_when_coexist_disabled():
+    cfg = load_brain().llm
+    cfg.task_num_gpu = 0
+    cfg.task_coexist_with_vision = False
+    backend = FakeBackend()
+    manager = ModelManager(cfg, backend=backend)
+    assert manager.acquire("vision") == cfg.vision_model
+    assert manager.acquire("task") == cfg.task_model
+    assert backend.unloaded == [cfg.vision_model]
+    assert manager._current_gpu is None
+    assert manager._current_cpu == cfg.task_model
+    assert manager.acquire("vision") == cfg.vision_model
+    assert backend.unloaded == [cfg.vision_model, cfg.task_model]
+    assert manager._current_cpu is None
+
+
+def test_task_cpu_survives_keep_alive_zero():
+    cfg = load_brain().llm
+    cfg.keep_alive = 0
+    cfg.task_num_gpu = 0
+    cfg.task_coexist_with_vision = True
+    backend = FakeBackend()
+    manager = ModelManager(cfg, backend=backend)
+    manager.acquire("vision")
+    manager.chat("task", [{"role": "user", "content": "x"}])
+    assert manager._current_cpu == cfg.task_model
+    assert manager._current_gpu == cfg.vision_model
+    assert backend.unloaded == []
+
+
+def test_options_per_kind():
+    cfg = load_brain().llm
+    cfg.keep_alive = 60
+    cfg.text_num_gpu = None
+    cfg.vision_num_gpu = None
+    cfg.task_num_gpu = 0
+    backend = FakeBackend()
+    manager = ModelManager(cfg, backend=backend)
+    manager.chat("text", [{"role": "user", "content": "x"}])
+    text_options = backend.chats[-1]["options"]
+    assert text_options["num_predict"] == cfg.max_tokens
+    assert text_options["num_ctx"] == cfg.num_ctx
+    assert "num_gpu" not in text_options
+    manager.chat("vision", [{"role": "user", "content": "x"}])
+    vision_options = backend.chats[-1]["options"]
+    assert vision_options["num_predict"] == cfg.vision_max_tokens
+    assert vision_options["num_ctx"] == cfg.vision_num_ctx
+    manager.chat("task", [{"role": "user", "content": "x"}])
+    task_options = backend.chats[-1]["options"]
+    assert task_options["num_predict"] == cfg.task_max_tokens
+    assert task_options["num_gpu"] == 0
+
+
 def test_ollama_parses_tool_calls():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -89,6 +172,27 @@ def test_ollama_parses_tool_calls():
     assert reply.tool_calls[0].arguments == {"text": "hi"}
     assert reply.tool_calls[1].arguments == {"text": "keys"}
     assert reply.model == cfg.text_model
+
+
+def test_ollama_merges_options():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"message": {"content": "ok"}})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://test")
+    cfg = load_brain().llm
+    backend = OllamaBackend(cfg, client=client)
+    backend.chat(
+        [{"role": "user", "content": "x"}],
+        model=cfg.task_model,
+        options={"num_predict": 7, "num_ctx": 512, "num_gpu": 0},
+    )
+    options = seen[0]["options"]
+    assert options["num_predict"] == 7
+    assert options["num_ctx"] == 512
+    assert options["num_gpu"] == 0
 
 
 def test_ollama_unload_payload():

@@ -13,6 +13,8 @@ from brain.hear import Hearing
 from brain.llm import ModelManager
 from brain.memory import FaissMemoryStore
 from brain.speak import Speaker
+from brain.ui_actions import ActionBus
+from brain.video_qa import TemporalVisionQA
 from brain.vision_qa import VisionQA
 from common.config import load_brain, load_memory, load_network
 from common.logging_setup import configure_logging
@@ -36,19 +38,23 @@ def main(argv: list[str] | None = None) -> int:
     manager = ModelManager(brain.llm)
     perception = PerceptionClient(network)
     vision = VisionQA(brain, network, manager=manager)
+    temporal = TemporalVisionQA(brain, network, manager=manager, client=vision.client)
     memory = FaissMemoryStore(memory_cfg)
     hearing = Hearing(brain.stt, brain.audio)
     speaker = Speaker(brain.tts, hearing=hearing)
     gate = AdminGate(brain.admin, perception)
+    actions = ActionBus()
     agent = Agent(
         brain,
         network=network,
         manager=manager,
         perception=perception,
         vision=vision,
+        temporal_vision=temporal,
         memory=memory,
         speaker=speaker,
         gate=gate,
+        actions=actions,
     )
     app = create_app(
         agent,
@@ -57,6 +63,9 @@ def main(argv: list[str] | None = None) -> int:
         memory=memory,
         hearing=hearing,
         token=network.auth_token,
+        actions=actions,
+        speaker=speaker,
+        vision=vision,
     )
     try:
         uvicorn.run(app, host=host, port=port, log_level=args.log_level)

@@ -113,6 +113,42 @@ def test_wake_phrase_filters_and_strips():
     assert result.transcripts[0].text == "what time is it"
 
 
+def test_process_audio_resamples_to_config_rate():
+    class RecordingVAD:
+        def __init__(self):
+            self.rates = []
+            self.sizes = []
+
+        def segments(self, audio, sample_rate):
+            self.rates.append(sample_rate)
+            self.sizes.append(int(audio.size))
+            return [{"start": 0.0, "end": 0.1}]
+
+    cfg = load_brain()
+    vad = RecordingVAD()
+    stt = FakeSTT("hello world")
+    hearing = Hearing(cfg.stt, cfg.audio, stt=stt, vad=vad, sounds=FakeSounds([]))
+    audio = np.zeros(8000, dtype=np.float32)
+    result = hearing.process_audio(audio, 8000, ts=5.0)
+    assert vad.rates == [cfg.audio.sample_rate]
+    assert vad.sizes == [16000]
+    assert stt.calls == 1
+    assert result.transcripts[0].text == "hello world"
+
+
+def test_process_file_reads_and_transcribes(tmp_path):
+    import soundfile as sf
+
+    cfg = load_brain()
+    path = tmp_path / "clip.wav"
+    sf.write(str(path), np.zeros(8000, dtype=np.float32), 8000, subtype="PCM_16")
+    stt = FakeSTT("from file")
+    hearing = Hearing(cfg.stt, cfg.audio, stt=stt, vad=FakeVAD([{"start": 0.0, "end": 0.2}]), sounds=FakeSounds([]))
+    result = hearing.process_file(path)
+    assert stt.calls == 1
+    assert result.transcripts[0].text == "from file"
+
+
 def test_sound_classifier_absent_when_model_missing():
     cfg = load_brain()
     cfg.stt.yamnet_model = "models/does_not_exist.tflite"

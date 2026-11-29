@@ -18,7 +18,7 @@ from common.schemas import LLMReply, ToolCall
 
 LOGGER = logging.getLogger(__name__)
 
-ModelKind = Literal["text", "vision"]
+ModelKind = Literal["text", "vision", "task", "deep"]
 
 
 def vram_snapshot() -> dict[str, int | None]:
@@ -51,23 +51,30 @@ class OllamaBackend(LLMBackend):
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None = None,
         model: str | None = None,
+        options: dict[str, Any] | None = None,
+        keep_alive: int | None = None,
     ) -> LLMReply:
-        """Run one non-streaming chat completion."""
+        """Run one non-streaming chat completion, merging extra options."""
         target = model or self.cfg.text_model
+        payload_options: dict[str, Any] = {
+            "num_predict": self.cfg.max_tokens,
+            "temperature": self.cfg.temperature,
+            "num_ctx": self.cfg.num_ctx,
+        }
+        if options:
+            payload_options.update(options)
         payload: dict[str, Any] = {
             "model": target,
             "messages": messages,
             "stream": False,
-            "keep_alive": self.cfg.keep_alive,
-            "options": {
-                "num_predict": self.cfg.max_tokens,
-                "temperature": self.cfg.temperature,
-                "num_ctx": self.cfg.num_ctx,
-            },
+            "keep_alive": self.cfg.keep_alive if keep_alive is None else keep_alive,
+            "options": payload_options,
         }
         if tools:
             payload["tools"] = tools
         response = self._client.post("/api/chat", json=payload)
+        if response.status_code >= 400:
+            LOGGER.error("ollama chat failed status=%s body=%s", response.status_code, response.text[:500])
         response.raise_for_status()
         message = response.json().get("message", {})
         tool_calls: list[ToolCall] = []
@@ -110,37 +117,141 @@ class OllamaBackend(LLMBackend):
 
 
 class ModelManager:
-    """Keeps only one GPU model resident and swaps text and vision models."""
+    """Keeps one GPU model resident and runs task models on CPU when configured.
+
+    Text and vision models share the GPU and swap under a lock. A task model with
+    num_gpu equal to zero runs on CPU, coexists with the resident GPU model, and
+    never forces a GPU unload.
+    """
 
     def __init__(self, cfg: LLMConfig, backend: LLMBackend | None = None) -> None:
         self.cfg = cfg
         self.backend = backend if backend is not None else OllamaBackend(cfg)
         self._lock = threading.Lock()
-        self._current: str | None = None
+        self._current_gpu: str | None = None
+        self._current_cpu: str | None = None
         self.switches: list[dict[str, Any]] = []
+
+    @property
+    def _current(self) -> str | None:
+        """Return the resident GPU model for backward compatibility."""
+        return self._current_gpu
+
+    @_current.setter
+    def _current(self, value: str | None) -> None:
+        self._current_gpu = value
 
     def model_for(self, kind: ModelKind) -> str:
         """Return the configured model name for a kind."""
-        return self.cfg.vision_model if kind == "vision" else self.cfg.text_model
+        if kind == "vision":
+            return self.cfg.vision_model
+        if kind == "deep":
+            return self.cfg.deep_vision_model
+        if kind == "task":
+            return self.cfg.task_model
+        return self.cfg.text_model
+
+    def _is_cpu_kind(self, kind: ModelKind) -> bool:
+        """Whether this kind runs on CPU because its GPU layer count is zero."""
+        return kind == "task" and self.cfg.task_num_gpu == 0
+
+    def _coexists(self, kind: ModelKind) -> bool:
+        """Whether a CPU task model may stay resident beside the vision model."""
+        return self._is_cpu_kind(kind) and self.cfg.task_coexist_with_vision
+
+    def _keep_alive_for(self, kind: ModelKind) -> int:
+        """Return the keep_alive value for one model role."""
+        if kind == "vision":
+            return self.cfg.vision_keep_alive
+        if kind == "deep":
+            return self.cfg.deep_vision_keep_alive
+        if kind == "task":
+            return self.cfg.task_keep_alive
+        return self.cfg.keep_alive
+
+    def _options_for(self, kind: ModelKind) -> dict[str, Any]:
+        """Build Ollama options for one model kind, omitting unset GPU counts."""
+        options: dict[str, Any] = {"temperature": self.cfg.temperature}
+        if kind == "vision":
+            options["num_predict"] = self.cfg.vision_max_tokens
+            options["num_ctx"] = self.cfg.vision_num_ctx
+            options["temperature"] = self.cfg.vision_temperature
+            num_gpu = self.cfg.vision_num_gpu
+        elif kind == "deep":
+            options["num_predict"] = self.cfg.deep_vision_max_tokens
+            options["num_ctx"] = self.cfg.deep_vision_num_ctx
+            options["temperature"] = self.cfg.vision_temperature
+            num_gpu = self.cfg.deep_vision_num_gpu
+        elif kind == "task":
+            options["num_predict"] = self.cfg.task_max_tokens
+            options["num_ctx"] = self.cfg.num_ctx
+            num_gpu = self.cfg.task_num_gpu
+        else:
+            options["num_predict"] = self.cfg.max_tokens
+            options["num_ctx"] = self.cfg.num_ctx
+            num_gpu = self.cfg.text_num_gpu
+        if num_gpu is not None:
+            options["num_gpu"] = num_gpu
+        return options
 
     def acquire(self, kind: ModelKind) -> str:
-        """Make the requested model the only resident GPU model."""
+        """Make the requested model resident without disturbing CPU task work."""
         target = self.model_for(kind)
         with self._lock:
-            if self._current == target:
+            if self._is_cpu_kind(kind):
+                if self._current_cpu == target:
+                    return target
+                before = vram_snapshot()
+                started = time.perf_counter()
+                unloaded = None
+                if self._current_cpu is not None and self._current_cpu != target:
+                    unloaded = self._current_cpu
+                    self.backend.unload(self._current_cpu)
+                if not self.cfg.task_coexist_with_vision and self._current_gpu is not None:
+                    unloaded = self._current_gpu
+                    self.backend.unload(self._current_gpu)
+                    self._current_gpu = None
+                self._current_cpu = target
+                load_seconds = time.perf_counter() - started
+                after = vram_snapshot()
+                self.switches.append(
+                    {
+                        "target": target,
+                        "cpu": True,
+                        "unloaded": unloaded,
+                        "load_s": round(load_seconds, 3),
+                        "vram_before": before,
+                        "vram_after": after,
+                    }
+                )
+                LOGGER.info(
+                    "acquire %s target=%s cpu=True unloaded=%s vram_before=%s vram_after=%s",
+                    kind,
+                    target,
+                    unloaded,
+                    before,
+                    after,
+                )
+                return target
+            if self._current_gpu == target:
                 return target
             before = vram_snapshot()
             started = time.perf_counter()
             unloaded = None
-            if self._current is not None and self._current != target:
-                unloaded = self._current
-                self.backend.unload(self._current)
+            if not self.cfg.task_coexist_with_vision and self._current_cpu is not None:
+                unloaded = self._current_cpu
+                self.backend.unload(self._current_cpu)
+                self._current_cpu = None
+            if self._current_gpu is not None and self._current_gpu != target:
+                unloaded = self._current_gpu
+                self.backend.unload(self._current_gpu)
             unload_seconds = time.perf_counter() - started
             after = vram_snapshot()
-            self._current = target
+            self._current_gpu = target
             self.switches.append(
                 {
                     "target": target,
+                    "cpu": False,
                     "unloaded": unloaded,
                     "unload_s": round(unload_seconds, 3),
                     "vram_before": before,
@@ -148,7 +259,7 @@ class ModelManager:
                 }
             )
             LOGGER.info(
-                "acquire %s target=%s unloaded=%s unload_s=%.3f vram_before=%s vram_after=%s",
+                "acquire %s target=%s cpu=False unloaded=%s unload_s=%.3f vram_before=%s vram_after=%s",
                 kind,
                 target,
                 unloaded,
@@ -163,36 +274,57 @@ class ModelManager:
         kind: ModelKind,
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None = None,
+        options: dict[str, Any] | None = None,
     ) -> LLMReply:
         """Acquire the right model, run one chat, and record VRAM."""
         target = self.acquire(kind)
         before = vram_snapshot()
         started = time.perf_counter()
-        reply = self.backend.chat(messages, tools=tools, model=target)
+        merged = self._options_for(kind)
+        if options:
+            merged.update(options)
+        keep_alive = self._keep_alive_for(kind)
+        reply = self.backend.chat(
+            messages,
+            tools=tools,
+            model=target,
+            options=merged,
+            keep_alive=keep_alive,
+        )
         elapsed = time.perf_counter() - started
         after = vram_snapshot()
         budget_mb = int(self.cfg.vram_budget_gb * 1024)
         if after["used_mb"] is not None and after["used_mb"] > budget_mb:
             LOGGER.warning("VRAM used %s MB exceeds budget %s MB", after["used_mb"], budget_mb)
         LOGGER.info(
-            "chat %s model=%s seconds=%.3f vram_before=%s vram_after=%s",
+            "chat %s model=%s cpu=%s seconds=%.3f vram_before=%s vram_after=%s",
             kind,
             target,
+            self._is_cpu_kind(kind),
             elapsed,
             before,
             after,
         )
-        if self.cfg.keep_alive == 0:
+        if keep_alive == 0:
             with self._lock:
-                self._current = None
+                if kind == "task":
+                    self._current_cpu = None
+                else:
+                    self._current_gpu = None
         return reply
 
     def unload_all(self) -> None:
-        """Unload both configured models."""
+        """Unload all configured models and clear GPU and CPU residency."""
         with self._lock:
-            for model in {self.cfg.text_model, self.cfg.vision_model}:
+            for model in {
+                self.cfg.text_model,
+                self.cfg.vision_model,
+                self.cfg.deep_vision_model,
+                self.cfg.task_model,
+            }:
                 self.backend.unload(model)
-            self._current = None
+            self._current_gpu = None
+            self._current_cpu = None
 
     def close(self) -> None:
         close = getattr(self.backend, "close", None)

@@ -55,7 +55,28 @@ class FakeHearing:
         return HearingResult(transcripts=[Transcript(text="what time is it", start=0.0, end=1.0)])
 
 
-def make_client(reachable=True, hearing=True):
+class FakeVision:
+    def __init__(self, fail_deep=False):
+        self.fail_deep = fail_deep
+
+    def ask_deep(self, question):
+        if self.fail_deep:
+            raise RuntimeError("8b unavailable")
+        return type(
+            "Answer",
+            (),
+            {"text": "deep answer", "model": "qwen3-vl:8b-instruct", "elapsed_s": 1.2, "cached": False},
+        )()
+
+    def ask(self, question):
+        return type(
+            "Answer",
+            (),
+            {"text": "small answer", "model": "qwen2.5vl:3b", "elapsed_s": 0.4, "cached": False},
+        )()
+
+
+def make_client(reachable=True, hearing=True, vision=None):
     app = create_app(
         FakeAgent(),
         manager=FakeManager(),
@@ -63,6 +84,7 @@ def make_client(reachable=True, hearing=True):
         memory=FakeMemory(),
         hearing=FakeHearing() if hearing else None,
         token="brain-token",
+        vision=vision or FakeVision(),
     )
     return TestClient(app), {"Authorization": "Bearer brain-token"}
 
@@ -130,3 +152,21 @@ def test_chat_reset_endpoint():
     response = client.post("/chat/reset", headers=headers)
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+
+
+def test_deep_endpoint_uses_deep_model():
+    client, headers = make_client()
+    response = client.post("/deep", json={"question": "Describe the scene"}, headers=headers)
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["text"] == "deep answer"
+    assert payload["backend"] == "ollama-deep"
+
+
+def test_deep_endpoint_falls_back_to_small_model():
+    client, headers = make_client(vision=FakeVision(fail_deep=True))
+    response = client.post("/deep", json={"question": "Describe the scene"}, headers=headers)
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["text"] == "small answer"
+    assert payload["backend"] == "ollama-3b-fallback"

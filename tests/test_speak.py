@@ -159,6 +159,38 @@ def test_echo_guard_mutes_hearing_with_real_hearing():
     assert after.transcripts
 
 
+def test_synthesize_wav_returns_valid_wav_without_playing():
+    import io
+
+    import soundfile as sf
+
+    engine = FakeEngine(0.1)
+    player = FakePlayer()
+    speaker = make_speaker(engine=engine, player=player)
+    try:
+        data = speaker.synthesize_wav("hello")
+    finally:
+        speaker.close()
+    assert data
+    samples, sample_rate = sf.read(io.BytesIO(data), dtype="float32")
+    assert sample_rate == 24000
+    assert samples.ndim == 1
+    assert samples.size > 0
+    assert engine.calls == 1
+    assert player.plays == 0
+    assert speaker.spoken == []
+
+
+def test_synthesize_wav_empty_text_skips_engine():
+    engine = FakeEngine(0.1)
+    speaker = make_speaker(engine=engine, player=FakePlayer())
+    try:
+        assert speaker.synthesize_wav("   ") == b""
+    finally:
+        speaker.close()
+    assert engine.calls == 0
+
+
 def test_create_speaker():
     cfg = load_brain().tts
     speaker = create_speaker(cfg)

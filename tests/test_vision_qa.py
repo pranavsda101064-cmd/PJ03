@@ -14,7 +14,7 @@ import pytest
 from brain.llm import ModelManager, build_messages, load_system_prompt
 from brain.vision_qa import VisionQA
 from common.config import load_brain, load_network
-from common.schemas import LLMReply
+from common.schemas import FrameSample, LLMReply
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -124,6 +124,73 @@ def test_invalid_image_raises():
     qa, _, _ = build(manager, b"not an image")
     with pytest.raises(ValueError):
         qa.ask("What is on the table?")
+
+
+def test_ask_frames_builds_one_contact_sheet_and_caps_frames():
+    manager = FakeManager("A person walks with a dog.")
+    qa, _, brain = build(manager, jpeg(200, 200))
+    frames = [jpeg(100, 100) for _ in range(12)]
+    answer = qa.ask_frames("What is happening?", frames, context="person, dog")
+    call = manager.calls[0][1][-1]
+    images = call["images"]
+    assert len(images) == 1
+    assert "contact sheet with 2 panels" in call["content"]
+    assert answer.cached is False
+    assert answer.image_sha
+    image = cv2.imdecode(np.frombuffer(base64.b64decode(images[0]), dtype=np.uint8), cv2.IMREAD_COLOR)
+    side = brain.vision.temporal_panel_side
+    assert image.shape[:2] == (side, side * 2)
+
+
+def test_ask_frames_accepts_frame_samples():
+    manager = FakeManager()
+    qa, _, _ = build(manager, jpeg(200, 200))
+    encoded = base64.b64encode(jpeg(120, 80)).decode("ascii")
+    samples = [FrameSample(ts=1.0, image_base64=encoded, width=120, height=80)]
+    qa.ask_frames("What is here?", samples)
+    assert len(manager.calls[0][1][-1]["images"]) == 1
+
+
+def test_ask_frames_cache_uses_question_images_and_context():
+    manager = FakeManager()
+    qa, _, _ = build(manager, jpeg(200, 200))
+    frames = [jpeg(100, 100), jpeg(120, 120)]
+    first = qa.ask_frames("What is happening?", frames, context="person")
+    second = qa.ask_frames("What is happening?", frames, context="person")
+    assert first.cached is False
+    assert second.cached is True
+    assert len(manager.calls) == 1
+    third = qa.ask_frames("What is happening?", frames, context="dog")
+    assert third.cached is False
+    assert len(manager.calls) == 2
+    fourth = qa.ask_frames("What is happening?", [frames[0]], context="person")
+    assert fourth.cached is False
+    assert len(manager.calls) == 3
+
+
+def test_ask_frames_grounding_prompt_includes_context():
+    manager = FakeManager()
+    qa, _, _ = build(manager, jpeg(200, 200))
+    qa.ask_frames("What is happening?", [jpeg(100, 100)], context="track 1 person standing")
+    content = manager.calls[0][1][-1]["content"]
+    assert "Detector context: track 1 person standing" in content
+    assert "never invent" in content.lower() or "Never invent" in content
+
+
+def test_ask_frames_empty_raises():
+    manager = FakeManager()
+    qa, _, _ = build(manager, jpeg(200, 200))
+    with pytest.raises(ValueError):
+        qa.ask_frames("What is happening?", [])
+
+
+def test_explain_helpers_use_grounding():
+    manager = FakeManager()
+    qa, _, _ = build(manager, jpeg(200, 200))
+    scene = qa.explain_scene("person at door", [jpeg(100, 100)])
+    behaviour = qa.explain_behaviour("dog running", [jpeg(100, 100)])
+    assert scene.text == behaviour.text
+    assert len(manager.calls) == 2
 
 
 def _ollama_available() -> bool:

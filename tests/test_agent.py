@@ -10,6 +10,7 @@ import pytest
 
 from brain.agent import Agent, PerceptionClient, tool_specs
 from brain.llm import ModelManager
+from brain.ui_actions import ActionBus
 from brain.vision_qa import VisionAnswer
 from common.config import load_brain, load_network
 from common.schemas import LLMReply, MemoryHit, ToolCall
@@ -50,6 +51,15 @@ class FakePerception:
         self.events = []
         self.set_calls = []
         self.zones = {"door": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]}
+        self.raw_state = {
+            "tracks": [
+                {"track_id": 1, "label": "person", "conf": 0.91, "behaviour": "walking", "zone": "door"},
+                {"track_id": 2, "label": "dog", "conf": 0.82, "behaviour": "running", "zone": "yard"},
+            ],
+            "zones": {},
+            "admin_present": False,
+        }
+        self.report = {"summary": "one person and a dog"}
 
     def state_summary(self):
         self.state_calls += 1
@@ -63,6 +73,12 @@ class FakePerception:
         self.set_calls.append((name, polygon))
         return f"zone {name} updated"
 
+    def state(self, timeout=None):
+        return self.raw_state
+
+    def latest_report(self):
+        return self.report
+
 
 class FakeVision:
     def __init__(self):
@@ -71,6 +87,21 @@ class FakeVision:
     def ask(self, question, frame_bytes=None):
         self.questions.append(question)
         return VisionAnswer(text="A cup.", model="moondream", cached=False, elapsed_s=0.1, image_sha="x")
+
+
+class FakeTemporalVision:
+    def __init__(self):
+        self.calls = []
+
+    def explain(self, context, count=6, span_s=6.0):
+        self.calls.append({"context": context, "count": count, "span_s": span_s})
+        return VisionAnswer(
+            text="The dog is running and the person is walking.",
+            model="qwen3-vl:8b-instruct",
+            cached=False,
+            elapsed_s=0.2,
+            image_sha="frames",
+        )
 
 
 class FakeMemory:
@@ -105,7 +136,7 @@ class FakeGate:
         return self.decision
 
 
-def make_agent(manager, gate=None, speaker=None):
+def make_agent(manager, gate=None, speaker=None, actions=None, temporal_vision=None):
     brain = load_brain()
     perception = FakePerception()
     vision = FakeVision()
@@ -119,6 +150,8 @@ def make_agent(manager, gate=None, speaker=None):
         memory=memory,
         speaker=speaker,
         gate=gate,
+        actions=actions,
+        temporal_vision=temporal_vision,
     )
     return agent, perception, vision, memory, speaker
 
@@ -300,7 +333,155 @@ def test_perception_client_merges_zone_and_sends_auth():
 def test_tool_specs_cover_all_tools():
     specs = tool_specs()
     names = {spec["function"]["name"] for spec in specs}
-    assert names == {"get_scene_state", "ask_about_view", "search_memory", "remember", "list_recent_events", "set_zone", "speak"}
+    assert names == {
+        "get_scene_state",
+        "ask_about_view",
+        "search_memory",
+        "remember",
+        "list_recent_events",
+        "set_zone",
+        "speak",
+        "explain_scene",
+        "explain_behaviour",
+        "list_detections",
+        "focus_track",
+        "show_panel",
+        "analyse_media",
+        "start_analysis",
+        "stop_analysis",
+        "toggle_narration",
+        "open_everything",
+    }
+
+
+def test_behaviour_guard_uses_temporal_vision():
+    temporal = FakeTemporalVision()
+    manager = ScriptedManager([])
+    agent, _, _, _, _ = make_agent(manager, temporal_vision=temporal)
+    reply = agent.handle("What is the dog doing?", speak=False)
+    assert reply.tools == ["explain_behaviour"]
+    assert temporal.calls and "one person and a dog" in temporal.calls[0]["context"]
+    assert "running" in reply.text.lower()
+    assert len(manager.calls) == 0
+
+
+def test_explain_scene_tool_via_model():
+    temporal = FakeTemporalVision()
+    manager = ScriptedManager(
+        [LLMReply(tool_calls=[ToolCall(name="explain_scene", arguments={"question": "what is here"})]), LLMReply(text="done")]
+    )
+    agent, _, _, _, _ = make_agent(manager, temporal_vision=temporal)
+    reply = agent.handle("analyze the scene carefully", speak=False)
+    assert reply.tools == ["explain_scene"]
+    assert temporal.calls
+
+
+def test_explain_behaviour_falls_back_to_vision():
+    manager = ScriptedManager([])
+    agent, _, vision, _, _ = make_agent(manager)
+    reply = agent.handle("What is the person doing?", speak=False)
+    assert reply.tools == ["explain_behaviour"]
+    assert vision.questions
+
+
+def test_list_detections_includes_label_conf_and_behaviour():
+    manager = ScriptedManager(
+        [LLMReply(tool_calls=[ToolCall(name="list_detections", arguments={"label": "dog"})]), LLMReply(text="The dog is running.")]
+    )
+    agent, _, _, _, _ = make_agent(manager)
+    reply = agent.handle("list detections for dog", speak=False)
+    assert reply.tools == ["list_detections"]
+    tool_message = [msg for msg in manager.calls[-1]["messages"] if msg.get("role") == "tool"][0]
+    assert "dog" in tool_message["content"]
+    assert "0.82" in tool_message["content"]
+    assert "running" in tool_message["content"]
+
+
+@pytest.mark.parametrize(
+    "name,arguments,action_type,payload",
+    [
+        ("show_panel", {"panel": "events"}, "show_panel", {"panel": "events"}),
+        ("focus_track", {"track_id": 3}, "focus_track", {"track_id": 3}),
+        ("analyse_media", {"path": "data/clip.mp4"}, "analyse_media", {"path": "data/clip.mp4"}),
+        ("start_analysis", {"path": None}, "start_analysis", {}),
+        ("stop_analysis", {}, "stop_analysis", {}),
+        ("toggle_narration", {"enabled": True}, "toggle_narration", {"enabled": True}),
+        ("open_everything", {}, "open_everything", {}),
+    ],
+)
+def test_ui_tools_publish_actions(name, arguments, action_type, payload):
+    actions = ActionBus()
+    manager = ScriptedManager([LLMReply(tool_calls=[ToolCall(name=name, arguments=arguments)]), LLMReply(text="done")])
+    agent, _, _, _, _ = make_agent(manager, actions=actions)
+    reply = agent.handle("do the ui thing", speak=False)
+    assert reply.tools == [name]
+    pending = actions.pending()
+    assert pending and pending[-1].type == action_type
+    for key, value in payload.items():
+        assert pending[-1].payload[key] == value
+    if name == "toggle_narration":
+        assert agent.narration is True
+
+
+def test_open_everything_natural_language_guard():
+    actions = ActionBus()
+    manager = ScriptedManager([])
+    agent, _, _, _, _ = make_agent(manager, actions=actions)
+    reply = agent.handle("Open everything", speak=False)
+    assert reply.tools == ["open_everything"]
+    assert actions.pending()[-1].type == "open_everything"
+    assert len(manager.calls) == 0
+
+
+def test_show_events_natural_language_guard():
+    actions = ActionBus()
+    manager = ScriptedManager([])
+    agent, _, _, _, _ = make_agent(manager, actions=actions)
+    reply = agent.handle("Show events", speak=False)
+    assert reply.tools == ["show_panel"]
+    assert actions.pending()[-1].payload["panel"] == "events"
+
+
+def test_perception_client_new_endpoints():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, request.url.path, dict(request.url.params)))
+        if request.url.path == "/frames":
+            return httpx.Response(
+                200,
+                json={
+                    "frames": [
+                        {"ts": 1.0, "image_base64": "abc", "width": 10, "height": 10},
+                    ]
+                },
+            )
+        if request.url.path == "/jobs" and request.method == "POST":
+            return httpx.Response(200, json={"id": "j1", "status": "queued", "path": "x", "kind": "video"})
+        if request.url.path == "/jobs":
+            return httpx.Response(200, json={"jobs": [{"id": "j1"}]})
+        if request.url.path == "/jobs/j1":
+            return httpx.Response(200, json={"id": "j1", "status": "done"})
+        if request.url.path == "/jobs/j1/report":
+            return httpx.Response(200, json={"id": "r1", "summary": "ok"})
+        if request.url.path == "/reports/latest":
+            return httpx.Response(200, json={"id": "r1", "summary": "latest"})
+        if request.url.path == "/health":
+            return httpx.Response(200, json={"status": "ok"})
+        return httpx.Response(404, json={})
+
+    network = load_network()
+    client = httpx.Client(transport=httpx.MockTransport(handler), base_url=network.jetson_url)
+    perception = PerceptionClient(network, client=client)
+    frames = perception.frames(count=1, span_s=2.0)
+    assert frames and frames[0].image_base64 == "abc"
+    assert perception.submit_job("data/clip.mp4", kind="video")["id"] == "j1"
+    assert perception.jobs()[0]["id"] == "j1"
+    assert perception.job("j1")["status"] == "done"
+    assert perception.job_report("j1")["summary"] == "ok"
+    assert perception.latest_report()["summary"] == "latest"
+    assert perception.health()["status"] == "ok"
+    assert ("GET", "/frames", {"count": "1", "span_s": "2.0"}) in seen
 
 
 def _ollama_available() -> bool:

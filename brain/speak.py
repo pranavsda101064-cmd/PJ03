@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import logging
 import queue
 import threading
@@ -97,6 +98,29 @@ class Speaker(TTS):
     def set_listener(self, hearing: Any) -> None:
         """Attach the hearing object to mute while speaking."""
         self.hearing = hearing
+
+    def synthesize_wav(self, text: str) -> bytes:
+        """Render text to mono 16 bit WAV bytes without playing or queueing it."""
+        clean = str(text or "").strip()
+        if not clean:
+            return b""
+        try:
+            samples, sample_rate = self.engine.synthesize(clean)
+        except Exception:
+            LOGGER.exception("synthesize failed for %r", clean)
+            return b""
+        try:
+            import soundfile as sf
+
+            clip = np.asarray(samples, dtype=np.float32).reshape(-1)
+            if clip.size == 0:
+                return b""
+            buffer = io.BytesIO()
+            sf.write(buffer, clip, int(sample_rate), format="WAV", subtype="PCM_16")
+            return buffer.getvalue()
+        except Exception:
+            LOGGER.exception("wav encoding failed for %r", clean)
+            return b""
 
     def _mute(self, muted: bool) -> None:
         if self.hearing is not None:
