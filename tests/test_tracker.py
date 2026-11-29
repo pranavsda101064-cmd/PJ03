@@ -97,3 +97,25 @@ def test_create_tracker_selects_implementation():
     fallback = create_tracker(TrackerConfig(type="bytetrack"))
     assert isinstance(fallback, SimpleTracker)
     assert isinstance(create_tracker(TrackerConfig(type="iou")), SimpleTracker)
+
+
+def test_bytetrack_uses_model_factory(monkeypatch):
+    import perception.tracker as tracker_module
+
+    created = {}
+
+    class WorldModel(_Model):
+        names = {0: "tiger", 1: "person"}
+
+    def fake_factory(cfg):
+        created["cfg"] = cfg
+        return WorldModel()
+
+    monkeypatch.setattr(tracker_module, "create_yolo_model", fake_factory)
+    cfg = DetectorConfig(mode="world", prompts=["tiger"], classes=[], device="cpu")
+    tracker = UltralyticsByteTrack(TrackerConfig(), cfg)
+    frame = np.zeros((8, 8, 3), dtype=np.uint8)
+    tracks = tracker.update([], frame)
+    assert created["cfg"] is cfg
+    assert tracks[0].label == "tiger"
+    assert tracker._model.calls[0]["classes"] == [0]

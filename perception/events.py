@@ -52,9 +52,11 @@ class _TrackState:
     is_admin: bool = False
     seen_admin: bool = False
     announced: bool = False
+    animal_announced: bool = False
     unknown_announced: bool = False
     posture: str | None = None
     gesture: str | None = None
+    behaviour: str | None = None
     last_box: list[float] = field(default_factory=list)
 
 
@@ -246,6 +248,39 @@ class EventEngine:
                     events.append(
                         self._make_event("person_enter", now, tid, track.label, zone, {}, frame)
                     )
+            elif track.label != "person" and not state.animal_announced:
+                if self._confirm(("animal_enter", tid), True):
+                    state.animal_announced = True
+                    events.append(
+                        self._make_event("animal_enter", now, tid, track.label, zone, {}, frame)
+                    )
+
+            behaviour = track.behaviour
+            if behaviour and behaviour != "unknown":
+                if state.behaviour is None:
+                    state.behaviour = behaviour
+                elif behaviour != state.behaviour:
+                    if self._confirm(("behaviour", tid, behaviour), True):
+                        events.append(
+                            self._make_event(
+                                "behaviour_change",
+                                now,
+                                tid,
+                                track.label,
+                                zone,
+                                {"from": state.behaviour, "to": behaviour},
+                                frame,
+                            )
+                        )
+                        state.behaviour = behaviour
+                        self._pending.pop(("behaviour", tid, behaviour), None)
+                else:
+                    for key in [
+                        key
+                        for key in self._pending
+                        if len(key) >= 2 and key[0] == "behaviour" and key[1] == tid
+                    ]:
+                        self._pending.pop(key, None)
 
             self._update_zone(state, track, zone, now, frame, events)
 
@@ -321,6 +356,12 @@ class EventEngine:
                 events.append(
                     self._make_event(
                         "person_exit", now, tid, state.label, state.zone, {"age_frames": state.missed}, frame
+                    )
+                )
+            elif state.animal_announced:
+                events.append(
+                    self._make_event(
+                        "animal_exit", now, tid, state.label, state.zone, {"age_frames": state.missed}, frame
                     )
                 )
             if state.zone is not None:

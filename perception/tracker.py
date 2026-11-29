@@ -11,7 +11,7 @@ import numpy as np
 from common.config import DetectorConfig, TrackerConfig
 from common.interfaces import Tracker
 from common.schemas import Detection, Track
-from perception.detector import as_list, class_ids
+from perception.detector import as_list, class_ids, create_yolo_model, effective_classes
 
 
 def _scalar(value: Any) -> Any:
@@ -117,11 +117,10 @@ class UltralyticsByteTrack(Tracker):
 
     def _ensure_model(self) -> Any:
         if self._model is None:
-            from ultralytics import YOLO
-
-            self._model = YOLO(self.detector_cfg.weights)
+            self._model = create_yolo_model(self.detector_cfg)
         if self._class_ids is None:
-            self._class_ids = class_ids(self._model.names, self.detector_cfg.classes)
+            names = getattr(self._model, "names", None)
+            self._class_ids = class_ids(names, effective_classes(self.detector_cfg))
         return self._model
 
     def update(self, detections: list[Detection], frame: np.ndarray) -> list[Track]:
@@ -148,7 +147,7 @@ class UltralyticsByteTrack(Tracker):
         boxes = getattr(result, "boxes", None)
         if boxes is None:
             return tracks
-        names = self._model.names
+        names = getattr(self._model, "names", None) or {}
         xyxy = as_list(boxes.xyxy)
         conf = as_list(boxes.conf)
         cls = as_list(boxes.cls)
@@ -156,7 +155,8 @@ class UltralyticsByteTrack(Tracker):
         for i, box in enumerate(xyxy):
             raw_id = _scalar(ids[i]) if i < len(ids) else None
             track_id = int(raw_id) if raw_id is not None else -(i + 1)
-            label = names[int(cls[i])] if isinstance(names, dict) else names[int(cls[i])]
+            class_id = int(cls[i])
+            label = names.get(class_id, str(class_id)) if isinstance(names, dict) else names[class_id]
             if track_id > 0:
                 self._ages[track_id] += 1
             tracks.append(

@@ -129,3 +129,54 @@ def test_clip_saved_for_important_event(tmp_path):
     clip = Path(person_enter.detail["clip_path"])
     assert clip.is_file()
     assert clip.stat().st_size > 0
+
+
+def behaviour_track(track_id=1, behaviour="walking"):
+    return Track(track_id=track_id, label="person", conf=0.9, box=[5.0, 45.0, 15.0, 55.0], behaviour=behaviour)
+
+
+def test_animal_enter_and_exit(tmp_path):
+    engine = make_engine(tmp_path, debounce=2)
+    frame = blank()
+    events = []
+    for index in range(3):
+        events.extend(engine.update([person(1, 5, label="dog")], frame, ts=float(index)))
+    enters = [event for event in events if event.type == "animal_enter"]
+    assert len(enters) == 1
+    assert enters[0].label == "dog"
+    assert enters[0].evidence_path is not None
+    assert Path(enters[0].evidence_path).is_file()
+
+    exits = []
+    for index in range(3, 6):
+        exits.extend(engine.update([], frame, ts=float(index)))
+    animal_exits = [event for event in exits if event.type == "animal_exit"]
+    assert len(animal_exits) == 1
+    assert animal_exits[0].label == "dog"
+    assert animal_exits[0].evidence_path is not None
+    assert Path(animal_exits[0].evidence_path).is_file()
+    assert not any(event.type == "person_exit" for event in exits)
+
+
+def test_behaviour_change_event(tmp_path):
+    engine = make_engine(tmp_path, debounce=2)
+    frame = blank()
+    first = engine.update([behaviour_track(1, "walking")], frame, ts=0.0)
+    assert not any(event.type == "behaviour_change" for event in first)
+
+    events = []
+    for index in range(1, 4):
+        events.extend(engine.update([behaviour_track(1, "running")], frame, ts=float(index)))
+    changes = [event for event in events if event.type == "behaviour_change"]
+    assert len(changes) == 1
+    assert changes[0].detail == {"from": "walking", "to": "running"}
+    assert changes[0].evidence_path is not None
+    assert Path(changes[0].evidence_path).is_file()
+
+
+def test_behaviour_unknown_is_ignored(tmp_path):
+    engine = make_engine(tmp_path, debounce=1)
+    frame = blank()
+    engine.update([behaviour_track(1, "walking")], frame, ts=0.0)
+    events = engine.update([behaviour_track(1, "unknown")], frame, ts=1.0)
+    assert not any(event.type == "behaviour_change" for event in events)
