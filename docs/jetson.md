@@ -41,7 +41,7 @@ Save the output before setup so the starting state is known.
 
 ## 3. Create the environment
 
-The setup script creates the workspace `.venv` with `--system-site-packages` so the JetPack TensorRT bindings stay visible. It installs the PyTorch cu132 wheels, NVIDIA runtime wheels, and perception requirements.
+The setup script creates the workspace `.venv` with `--system-site-packages` so the JetPack TensorRT bindings stay visible. It installs the PyTorch cu132 wheels, NVIDIA runtime wheels, and perception requirements. It also installs the project editable so `common`, `perception`, and `brain` import from the workspace.
 
 ```bash
 bash scripts/setup_jetson.sh --install-venv
@@ -146,8 +146,10 @@ The default in `configs/network.yaml` is already `http://100.118.166.8:8001`. Th
 Start the laptop stack:
 
 ```powershell
-.\scripts\run_laptop.ps1
+.\.venv\Scripts\python.exe -m orchestrator.run --role brain-node
 ```
+
+Do not use `run_laptop.ps1` for this setup. The `laptop` role starts a local perception service too. The `brain-node` role runs only the brain, AirLLM service, and dashboard against the Jetson.
 
 The Jetson runs perception only. The laptop runs the brain, vision model, memory, voice, and dashboard.
 

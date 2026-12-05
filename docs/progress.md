@@ -833,3 +833,36 @@ Known issues:
 - The board has no `/dev/video*` device. The first on-board run uses `data/evidence/jetson_sample.mp4`.
 - The shared board must not be modified outside `/home/l2m/pranav_physical_ai`, and the 15W power mode must stay unchanged unless the owner approves.
 - The auth token is still a placeholder until the owner sets `PJ03_AUTH_TOKEN` or edits `configs/network.yaml`.
+
+## Jetson on-board run and distributed stack
+
+What was built and verified:
+- Setup completed on the Orin Nano Super with PyTorch 2.15.0+cu132, CUDA 13.2, TensorRT 10.16.2.10, OpenCV 5.1.0, and the workspace `.venv`.
+- Added the editable project install to `scripts/setup_jetson.sh` so `common`, `perception`, and `brain` import from the workspace.
+- `scripts/verify_jetson.py --json` passed: Orin, sm_87, CUDA matmul, TensorRT, YuNet, models, sample video, ffmpeg, tegrastats, nvpmodel, 15W.
+- Rotated the auth token and used environment variables on both devices. The token is not stored in tracked files.
+- Jetson perception runs on `data/evidence/jetson_sample.mp4` and binds `0.0.0.0:8001`.
+- Laptop runs `orchestrator.run --role brain-node`, which starts brain 8002, AirLLM 8010, and dashboard 8501.
+- Laptop `run_laptop.ps1` is not used for the distributed setup because its `laptop` role starts local perception. `docs/jetson.md` now documents `brain-node`.
+
+Measured full-stack results:
+- Jetson health: fps 8.16, camera fps 14.96, camera connected, 3 tracks, 7 events, admin_present false.
+- Laptop brain health: ollama true, jetson true, no_eyes false, memory_count 4 after the memory test.
+- Dashboard health: perception ok, brain ok, dashboard root 200, 3 tracks, 7 events.
+- Text scene query "who is in view?" called `get_scene_state` and returned a scene answer.
+- Vision query "what is on the table?" called `ask_about_view` and returned a description of the sample video.
+- Memory test: "remember that my keys are in the blue bag" called `remember`; "where are my keys?" called `search_memory` and returned the blue bag. The brain process was killed and the supervisor restarted it; memory_count returned to 4 and the search still worked.
+- TTS test: "say hello" returned `spoken: true` and a spoken reply.
+- Admin gate test: "set zone center to the whole room" called `set_zone` but was refused because `admin_present` was false.
+- Baseline live benchmark on the board: 474 frames, 7.89 processing FPS, camera FPS mean 14.735, latency mean 101.5 ms, frame age mean 0.032 s, 411 estimated dropped frames, 0 reconnects. Power and GPU utilization in that report were idle samples, not load samples.
+- Baseline report: `docs/jetson_bench/live/benchmarks.json` and `docs/jetson_bench/live/benchmarks.md`.
+
+Known issues:
+- STT is blocked on this laptop: every probed input device reported a near-zero peak, including the Realtek mic inputs, and `talk.py` returned no transcripts. Check the hardware mic mute key, Windows microphone privacy, and the default input device.
+- Phone RTSP is not tested yet. The source is still the sample video.
+- Admin face embeddings are not enrolled. Sensitive tools correctly refuse.
+- AirLLM deep mode remains unavailable because the safetensors shards are incomplete.
+- TensorRT export is still unverified on TensorRT 10.16.2.10.
+- Benchmark instrumentation was fixed after the run: lowercase tegrastats temperatures, nvidia-smi unsupported fallback, and load-time GPU/power sampling. Final numbers must be rerun on the board.
+- Local verification after the fixes: `314 passed, 2 skipped in 264.11s` using `.venv\Scripts\python.exe -m pytest -o addopts="" -q`.
+- The two live Ollama tests initially failed with a CPU_REPACK allocation error while the background brain-node held the vision model. After stopping the background stack, both passed. This is a resource contention note, not a code failure.

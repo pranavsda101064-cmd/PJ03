@@ -29,6 +29,22 @@ def test_parse_sample_reads_known_fields():
     assert result["raw"] == SAMPLE
 
 
+LOWERCASE = (
+    "RAM 1000/8000MB GR3D_FREQ 25% "
+    "cpu@55.0C gpu@60.0C soc0@50.0C tj@58.0C "
+    "VDD_IN 3500mW/3500mW"
+)
+
+
+def test_parse_lowercase_temperatures():
+    result = tegrastats.parse_sample(LOWERCASE)
+    assert result["cpu_temp_c"] == 55.0
+    assert result["gpu_temp_c"] == 60.0
+    assert result["soc_temp_c"] == 50.0
+    assert result["tj_temp_c"] == 58.0
+    assert result["power_w"] == 3.5
+
+
 def test_parse_sample_handles_missing_fields():
     result = tegrastats.parse_sample("RAM 100/200MB")
     assert result["ram_used_mb"] == 100.0

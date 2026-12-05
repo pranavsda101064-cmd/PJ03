@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import sys
+import types
+
 import common.runtime as runtime
 from common.config import load_network, load_perception
 
@@ -28,6 +31,14 @@ def test_jetson_profile_overrides_perception_and_network():
     assert perception.pose.yolo_device == "0"
     assert perception.classifier.device == "0"
     assert network.perception.host == "0.0.0.0"
+
+
+def test_cuda_falls_back_to_torch(monkeypatch):
+    monkeypatch.setattr(runtime.Path, "is_file", lambda self: False)
+    monkeypatch.setattr(runtime, "_command_version", lambda _: None)
+    fake = types.SimpleNamespace(version=types.SimpleNamespace(cuda="13.2"))
+    monkeypatch.setitem(sys.modules, "torch", fake)
+    assert runtime._cuda() == "13.2"
 
 
 def test_laptop_profile_keeps_cpu_and_loopback():

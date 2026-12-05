@@ -74,6 +74,14 @@ def _cuda() -> str | None:
     line = _command_version(["nvcc", "--version"])
     if line and "release" in line.lower():
         return line
+    try:
+        import torch
+
+        version = getattr(torch.version, "cuda", None)
+        if version:
+            return str(version)
+    except Exception:
+        pass
     return None
 
 

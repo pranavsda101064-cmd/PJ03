@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -116,7 +117,7 @@ def test_camera_config_for_live_sources(tmp_path):
 
 def test_live_perception_benchmark(monkeypatch):
     monkeypatch.setattr(benchmark, "PerceptionPipeline", FakeLivePipeline)
-    monkeypatch.setattr(benchmark, "gpu_stats", lambda: {"available": False})
+    monkeypatch.setattr(benchmark, "gpu_stats", lambda force=False: {"available": False})
     monkeypatch.setattr(benchmark, "power_state", lambda: {"nvpmodel": None})
     result = benchmark.benchmark_perception_live(None, 0.25, 0.0)
     assert result["frames_processed"] > 0
@@ -128,7 +129,7 @@ def test_live_perception_benchmark(monkeypatch):
 
 def test_main_live_mode_writes_report(monkeypatch, tmp_path):
     monkeypatch.setattr(benchmark, "PerceptionPipeline", FakeLivePipeline)
-    monkeypatch.setattr(benchmark, "gpu_stats", lambda: {"available": False})
+    monkeypatch.setattr(benchmark, "gpu_stats", lambda force=False: {"available": False})
     monkeypatch.setattr(benchmark, "power_state", lambda: {"nvpmodel": None})
     code = benchmark.main(
         [
@@ -158,6 +159,51 @@ def test_gpu_stats_uses_tegrastats_when_nvidia_smi_missing(monkeypatch):
     stats = benchmark.gpu_stats(force=True)
     assert stats["source"] == "tegrastats"
     assert stats["power_w"] == 5.0
+
+
+def test_gpu_stats_falls_back_when_nvidia_smi_values_missing(monkeypatch):
+    monkeypatch.setattr(benchmark.shutil, "which", lambda _: "nvidia-smi")
+    monkeypatch.setattr(
+        benchmark.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=0,
+            stdout="N/A, N/A, N/A, N/A, N/A, N/A, N/A\n",
+        ),
+    )
+    monkeypatch.setattr(
+        benchmark.tegrastats,
+        "sample",
+        lambda: {"available": True, "power_w": 5.0, "gpu_util_percent": 40.0},
+    )
+    stats = benchmark.gpu_stats(force=True)
+    assert stats["source"] == "tegrastats"
+    assert stats["power_w"] == 5.0
+
+
+def test_live_perception_samples_load_before_stop(monkeypatch):
+    events: list[str] = []
+
+    class Pipeline(FakeLivePipeline):
+        def stop(self):
+            events.append("stop")
+
+    def fake_gpu(force=False):
+        events.append("gpu")
+        return {"available": False}
+
+    def fake_power():
+        events.append("power")
+        return {"nvpmodel": None}
+
+    monkeypatch.setattr(benchmark, "PerceptionPipeline", Pipeline)
+    monkeypatch.setattr(benchmark, "gpu_stats", fake_gpu)
+    monkeypatch.setattr(benchmark, "power_state", fake_power)
+    result = benchmark.benchmark_perception_live(None, 0.1, 0.0)
+    assert result["gpu"] == {"available": False}
+    assert result["power"] == {"nvpmodel": None}
+    assert events.index("gpu") < events.index("stop")
+    assert events.index("power") < events.index("stop")
 
 
 def test_power_state_includes_tegrastats(monkeypatch):

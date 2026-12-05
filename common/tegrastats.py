@@ -41,11 +41,11 @@ def parse_sample(line: str) -> dict[str, Any]:
     if emc is not None:
         result["emc_freq_percent"] = emc
     for key, pattern in (
-        ("gpu_temp_c", r"GPU@"),
-        ("cpu_temp_c", r"CPU@"),
-        ("soc_temp_c", r"SOC0@"),
-        ("soc1_temp_c", r"SOC1@"),
-        ("tj_temp_c", r"tj@"),
+        ("gpu_temp_c", r"(?i)GPU@"),
+        ("cpu_temp_c", r"(?i)CPU@"),
+        ("soc_temp_c", r"(?i)SOC0@"),
+        ("soc1_temp_c", r"(?i)SOC1@"),
+        ("tj_temp_c", r"(?i)tj@"),
     ):
         value = _float(pattern + _NUMBER + r"C", line)
         if value is not None:

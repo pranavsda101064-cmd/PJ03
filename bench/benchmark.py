@@ -91,6 +91,8 @@ def gpu_stats(force: bool = False) -> dict[str, Any]:
     values = [part.strip() for part in proc.stdout.strip().splitlines()[0].split(",")]
     parsed = {field.replace(".", "_"): _number(value) for field, value in zip(fields, values)}
     result = {"available": True, **parsed}
+    if all(value is None for value in parsed.values()):
+        result = _thermal_stats()
     _GPU_CACHE = (now, result)
     return dict(result)
 
@@ -244,6 +246,8 @@ def benchmark_perception_live(
             time.sleep(0.1)
         measure_s = time.perf_counter() - measure_start
         final = pipeline.health()
+        live_gpu = gpu_stats(force=True)
+        live_power = power_state()
     finally:
         pipeline.stop()
 
@@ -274,8 +278,8 @@ def benchmark_perception_live(
         "connected_ratio": round(sum(connected) / len(connected), 3) if connected else None,
         "estimated_dropped_frames": estimated_drops,
         "reconnects": reconnects,
-        "gpu": gpu_stats(),
-        "power": power_state(),
+        "gpu": live_gpu,
+        "power": live_power,
         "elapsed_s": round(time.perf_counter() - started, 2),
     }
 
@@ -780,6 +784,8 @@ def main(argv: list[str] | None = None) -> int:
             args.live_seconds,
             args.live_warmup,
         )
+        data["gpu"] = data["perception_live"].get("gpu", data["gpu"])
+        data["power"] = data["perception_live"].get("power", data["power"])
     elif not args.skip_perception:
         data["perception"] = benchmark_perception(Path(args.source), args.frames)
     if not args.skip_brain:

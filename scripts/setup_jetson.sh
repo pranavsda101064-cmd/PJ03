@@ -76,6 +76,7 @@ if ! python -c "import tensorrt; print('TensorRT', tensorrt.__version__)"; then
 fi
 
 python -m pip install -r requirements-jetson.txt
+python -m pip install --no-deps --no-build-isolation -e .
 
 python - <<'PY'
 import cv2
