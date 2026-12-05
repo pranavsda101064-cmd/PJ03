@@ -50,31 +50,37 @@ class AirLLMEngine:
                 if header_size <= 0 or header_size > 100_000_000:
                     return False
                 header = json.loads(handle.read(header_size).decode("utf-8"))
-            ends = [
-                int(value[1])
-                for key, value in header.items()
-                if key != "__metadata__" and isinstance(value, list) and len(value) >= 2
-            ]
+            ends = []
+            for value in header.values():
+                if not isinstance(value, dict):
+                    continue
+                offsets = value.get("data_offsets")
+                if isinstance(offsets, list) and len(offsets) >= 2:
+                    ends.append(int(offsets[1]))
             if not ends:
                 return False
             return size >= 8 + header_size + max(ends)
         except Exception:
             return False
 
-    def weights_ready(self) -> bool:
-        """Return True only when every safetensors shard is complete."""
-        model_path = Path(self.cfg.model_path)
+    @classmethod
+    def _incomplete_shards(cls, model_path: Path) -> list[str]:
+        """Return shard names whose payload is missing or shorter than declared."""
         index_path = model_path / "model.safetensors.index.json"
         if not index_path.is_file():
-            return False
+            return ["model.safetensors.index.json"]
         try:
             index = json.loads(index_path.read_text(encoding="utf-8"))
             shards = sorted(set(index.get("weight_map", {}).values()))
         except Exception:
-            return False
+            return ["model.safetensors.index.json"]
         if not shards:
-            return False
-        return all(self._shard_complete(model_path / shard) for shard in shards)
+            return ["model.safetensors.index.json"]
+        return [shard for shard in shards if not cls._shard_complete(model_path / shard)]
+
+    def weights_ready(self) -> bool:
+        """Return True only when every safetensors shard is complete."""
+        return not self._incomplete_shards(Path(self.cfg.model_path))
 
     def _unload_ollama(self) -> None:
         try:
@@ -104,20 +110,12 @@ class AirLLMEngine:
         model_path = Path(self.cfg.model_path)
         if not model_path.is_dir():
             raise FileNotFoundError(f"model path not found: {model_path}")
-        index_path = model_path / "model.safetensors.index.json"
-        if index_path.is_file():
-            index = json.loads(index_path.read_text(encoding="utf-8"))
-            shards = sorted(set(index.get("weight_map", {}).values()))
-            missing = [
-                shard
-                for shard in shards
-                if not (model_path / shard).is_file() or (model_path / shard).stat().st_size == 0
-            ]
-            if missing:
-                raise FileNotFoundError(
-                    "AirLLM weights incomplete, finish the model download first: "
-                    + ", ".join(missing)
-                )
+        incomplete = self._incomplete_shards(model_path)
+        if incomplete:
+            raise FileNotFoundError(
+                "AirLLM weights incomplete, finish the model download first: "
+                + ", ".join(incomplete)
+            )
         from brain.airllm_qwen3vl import AirLLMQwen3VL
 
         self._model = AirLLMQwen3VL(
@@ -135,6 +133,13 @@ class AirLLMEngine:
     def analyze(self, image_bytes: bytes, question: str) -> dict[str, Any]:
         """Run one deep vision question, unloading Ollama first."""
         with self._lock:
+            if self._model is None:
+                incomplete = self._incomplete_shards(Path(self.cfg.model_path))
+                if incomplete:
+                    raise FileNotFoundError(
+                        "AirLLM weights incomplete, finish the model download first: "
+                        + ", ".join(incomplete)
+                    )
             if self.cfg.unload_ollama:
                 self._unload_ollama()
             load_seconds = 0.0
