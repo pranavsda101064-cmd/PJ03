@@ -14,6 +14,8 @@ from typing import Any
 
 import psutil
 
+from common import tegrastats
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUT = REPO_ROOT / "docs" / "recon.json"
 
@@ -145,6 +147,19 @@ def _tensorrt_info() -> dict[str, Any]:
     return {"installed": True, "version": getattr(tensorrt, "__version__", None)}
 
 
+def _power_info() -> dict[str, Any]:
+    """Collect Jetson power mode and tegrastats sample when available."""
+    info: dict[str, Any] = {
+        "tegrastats": tegrastats.sample(),
+        "nvpmodel": _run(["nvpmodel", "-q"]) if _which("nvpmodel") else None,
+        "battery": None,
+    }
+    battery = psutil.sensors_battery()
+    if battery is not None:
+        info["battery"] = {"percent": battery.percent, "plugged": battery.power_plugged}
+    return info
+
+
 def _jetson_info() -> dict[str, Any]:
     """Report JetPack details and power mode on a Jetson board."""
     tegra = Path("/etc/nv_tegra_release")
@@ -172,6 +187,7 @@ def gather_info() -> dict[str, Any]:
         "memory": _memory_info(),
         "disk": _disk_info(),
         "gpu": _nvidia_info(),
+        "power": _power_info(),
         "torch": _torch_info(),
         "tensorrt": _tensorrt_info(),
         "jetson": _jetson_info(),
