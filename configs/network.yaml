@@ -7,5 +7,5 @@ brain:
 dashboard:
   host: 127.0.0.1
   port: 8501
-jetson_url: "http://127.0.0.1:8001"  # laptop dev points at local perception; use the Jetson LAN IP on the board
-auth_token: "change-me"
+jetson_url: "http://100.118.166.8:8001"  # Jetson Tailscale or LAN address; override with PJ03_JETSON_URL
+auth_token: "change-me"  # override with PJ03_AUTH_TOKEN on both devices

@@ -26,6 +26,14 @@ def test_network_config():
     assert cfg.auth_token
 
 
+def test_network_env_overrides(monkeypatch):
+    monkeypatch.setenv("PJ03_JETSON_URL", "http://10.20.30.40:8001")
+    monkeypatch.setenv("PJ03_AUTH_TOKEN", "test-token")
+    cfg = load_network()
+    assert cfg.jetson_url == "http://10.20.30.40:8001"
+    assert cfg.auth_token == "test-token"
+
+
 def test_perception_config():
     cfg = load_perception()
     assert cfg.camera.target_fps == 15

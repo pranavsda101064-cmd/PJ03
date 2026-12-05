@@ -494,6 +494,9 @@ def _load_section(
         override = os.environ.get("PJ03_JETSON_URL")
         if override:
             data["jetson_url"] = override
+        token = os.environ.get("PJ03_AUTH_TOKEN")
+        if token:
+            data["auth_token"] = token
     return data
 
 
