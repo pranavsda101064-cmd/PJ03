@@ -1,0 +1,205 @@
+{
+  "environment": {
+    "timestamp": "2026-12-06T04:09:24.526148+00:00",
+    "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+    "os": {
+      "platform": "Linux-6.8.12-1021-tegra-aarch64-with-glibc2.39",
+      "system": "Linux",
+      "release": "6.8.12-1021-tegra",
+      "version": "#1 SMP PREEMPT Thu Aug  6 21:56:04 PDT 2026",
+      "machine": "aarch64"
+    },
+    "cpu": {
+      "processor": "aarch64",
+      "physical_cores": 6,
+      "logical_cores": 6,
+      "freq_mhz": 1113.6
+    },
+    "memory": {
+      "total_mb": 7485.5,
+      "available_mb": 5534.4,
+      "percent_used": 26.1
+    },
+    "disk": {
+      "path": "/home/l2m/pranav_physical_ai",
+      "total_gb": 115.31,
+      "free_gb": 64.52,
+      "used_gb": 44.88
+    },
+    "gpu": {
+      "nvidia_smi": true,
+      "cuda_version": "13.2",
+      "gpus": [
+        {
+          "name": "Orin (nvgpu)",
+          "memory_total_mb": null,
+          "memory_free_mb": null,
+          "driver": "595.78"
+        }
+      ]
+    },
+    "power": {
+      "tegrastats": {
+        "available": true,
+        "raw": "12-06-2026 09:39:25 RAM 1949/7485MB (lfb 57x4MB) SWAP 1/8192MB (cached 0MB) CPU [1%@729,1%@729,1%@729,1%@729,0%@729,0%@729] GR3D_FREQ 0% cpu@49.531C/49.531C soc2@49.437C/49.437C soc0@49.375C/49.375C gpu@51.593C/51.593C tj@51.593C/51.593C soc1@49.843C/49.843C VDD_IN 4647mW/4647mW/4647mW VDD_CPU_GPU_CV 560mW/560mW/560mW VDD_SOC 1482mW/1482mW/1482mW",
+        "ram_used_mb": 1949.0,
+        "ram_total_mb": 7485.0,
+        "ram_percent": 26.0,
+        "swap_used_mb": 1.0,
+        "swap_total_mb": 8192.0,
+        "gpu_util_percent": 0.0,
+        "gpu_temp_c": 51.593,
+        "cpu_temp_c": 49.531,
+        "soc_temp_c": 49.375,
+        "soc1_temp_c": 49.843,
+        "tj_temp_c": 51.593,
+        "power_mw": 4647.0,
+        "power_w": 4.647
+      },
+      "nvpmodel": "NV Power Mode: 15W\n0",
+      "battery": null
+    },
+    "torch": {
+      "installed": true,
+      "version": "2.15.0+cu132",
+      "cuda_available": true,
+      "torch_cuda": "13.2",
+      "device_count": 1
+    },
+    "tensorrt": {
+      "installed": true,
+      "version": "10.16.2.10"
+    },
+    "jetson": {
+      "nvidia_smi": true,
+      "tegrastats": true,
+      "nvpmodel": true,
+      "jetpack": "# R39 (release), REVISION: 2.1, GCID: 46758480, BOARD: generic, EABI: aarch64, DATE: Fri Aug  7 05:54:22 AM UTC 2026\n# KERNEL_VARIANT: oot\nTARGET_USERSPACE_LIB_DIR=nvidia\nTARGET_USERSPACE_LIB_DIR_PATH=usr/lib/aarch64-linux-gnu/nvidia",
+      "power_mode": "NV Power Mode: 15W\n0"
+    },
+    "tools": {
+      "nvidia_smi": true,
+      "tegrastats": true,
+      "nvpmodel": true,
+      "ffmpeg": true
+    },
+    "ollama": false
+  },
+  "gpu": {
+    "available": true,
+    "raw": "12-06-2026 09:40:37 RAM 3534/7485MB (lfb 2x4MB) SWAP 1/8192MB (cached 0MB) CPU [4%@1497,95%@1497,5%@1497,3%@1497,1%@729,1%@729] GR3D_FREQ 57% cpu@50.875C/50.875C soc2@50.343C/50.343C soc0@50.093C/50.093C gpu@52.906C/52.906C tj@52.906C/52.906C soc1@50.343C/50.343C VDD_IN 6629mW/6629mW/6629mW VDD_CPU_GPU_CV 1873mW/1873mW/1873mW VDD_SOC 1677mW/1677mW/1677mW",
+    "ram_used_mb": 3534.0,
+    "ram_total_mb": 7485.0,
+    "ram_percent": 47.2,
+    "swap_used_mb": 1.0,
+    "swap_total_mb": 8192.0,
+    "gpu_util_percent": 57.0,
+    "gpu_temp_c": 52.906,
+    "cpu_temp_c": 50.875,
+    "soc_temp_c": 50.093,
+    "soc1_temp_c": 50.343,
+    "tj_temp_c": 52.906,
+    "power_mw": 6629.0,
+    "power_w": 6.629,
+    "source": "tegrastats"
+  },
+  "power": {
+    "nvpmodel": "NV Power Mode: 15W\n0",
+    "battery": null,
+    "tegrastats": {
+      "available": true,
+      "raw": "12-06-2026 09:40:38 RAM 3535/7485MB (lfb 2x4MB) SWAP 1/8192MB (cached 0MB) CPU [17%@1497,56%@1497,5%@1497,2%@1497,23%@729,1%@729] GR3D_FREQ 67% cpu@51.031C/51.031C soc2@50.406C/50.406C soc0@50.156C/50.156C gpu@52.687C/52.687C tj@52.687C/52.687C soc1@50.437C/50.437C VDD_IN 6389mW/6389mW/6389mW VDD_CPU_GPU_CV 1717mW/1717mW/1717mW VDD_SOC 1637mW/1637mW/1637mW",
+      "ram_used_mb": 3535.0,
+      "ram_total_mb": 7485.0,
+      "ram_percent": 47.2,
+      "swap_used_mb": 1.0,
+      "swap_total_mb": 8192.0,
+      "gpu_util_percent": 67.0,
+      "gpu_temp_c": 52.687,
+      "cpu_temp_c": 51.031,
+      "soc_temp_c": 50.156,
+      "soc1_temp_c": 50.437,
+      "tj_temp_c": 52.687,
+      "power_mw": 6389.0,
+      "power_w": 6.389
+    }
+  },
+  "perception_live": {
+    "source": {
+      "type": "file",
+      "url": null,
+      "file": "data/evidence/jetson_sample.mp4",
+      "index": -1,
+      "probe_max": 8,
+      "backend": "auto",
+      "pipeline": null,
+      "target_fps": 15,
+      "reconnect_s": 2.0,
+      "blur_threshold": 60.0,
+      "blur_downscale": 320
+    },
+    "duration_s": 60.04,
+    "warmup_s": 5.0,
+    "first_frame_timeout_s": 120.0,
+    "frames_processed": 498,
+    "processing_fps": 8.29,
+    "camera_fps": {
+      "mean": 14.796,
+      "p95": 14.96,
+      "max": 14.98
+    },
+    "latency_ms": {
+      "mean": 82.688,
+      "p95": 342.16,
+      "max": 5394.15
+    },
+    "frame_age_s": {
+      "mean": 0.038,
+      "p95": 0.064,
+      "max": 0.07
+    },
+    "connected_ratio": 1.0,
+    "estimated_dropped_frames": 391,
+    "reconnects": 0,
+    "gpu": {
+      "available": true,
+      "raw": "12-06-2026 09:40:37 RAM 3534/7485MB (lfb 2x4MB) SWAP 1/8192MB (cached 0MB) CPU [4%@1497,95%@1497,5%@1497,3%@1497,1%@729,1%@729] GR3D_FREQ 57% cpu@50.875C/50.875C soc2@50.343C/50.343C soc0@50.093C/50.093C gpu@52.906C/52.906C tj@52.906C/52.906C soc1@50.343C/50.343C VDD_IN 6629mW/6629mW/6629mW VDD_CPU_GPU_CV 1873mW/1873mW/1873mW VDD_SOC 1677mW/1677mW/1677mW",
+      "ram_used_mb": 3534.0,
+      "ram_total_mb": 7485.0,
+      "ram_percent": 47.2,
+      "swap_used_mb": 1.0,
+      "swap_total_mb": 8192.0,
+      "gpu_util_percent": 57.0,
+      "gpu_temp_c": 52.906,
+      "cpu_temp_c": 50.875,
+      "soc_temp_c": 50.093,
+      "soc1_temp_c": 50.343,
+      "tj_temp_c": 52.906,
+      "power_mw": 6629.0,
+      "power_w": 6.629,
+      "source": "tegrastats"
+    },
+    "power": {
+      "nvpmodel": "NV Power Mode: 15W\n0",
+      "battery": null,
+      "tegrastats": {
+        "available": true,
+        "raw": "12-06-2026 09:40:38 RAM 3535/7485MB (lfb 2x4MB) SWAP 1/8192MB (cached 0MB) CPU [17%@1497,56%@1497,5%@1497,2%@1497,23%@729,1%@729] GR3D_FREQ 67% cpu@51.031C/51.031C soc2@50.406C/50.406C soc0@50.156C/50.156C gpu@52.687C/52.687C tj@52.687C/52.687C soc1@50.437C/50.437C VDD_IN 6389mW/6389mW/6389mW VDD_CPU_GPU_CV 1717mW/1717mW/1717mW VDD_SOC 1637mW/1637mW/1637mW",
+        "ram_used_mb": 3535.0,
+        "ram_total_mb": 7485.0,
+        "ram_percent": 47.2,
+        "swap_used_mb": 1.0,
+        "swap_total_mb": 8192.0,
+        "gpu_util_percent": 67.0,
+        "gpu_temp_c": 52.687,
+        "cpu_temp_c": 51.031,
+        "soc_temp_c": 50.156,
+        "soc1_temp_c": 50.437,
+        "tj_temp_c": 52.687,
+        "power_mw": 6389.0,
+        "power_w": 6.389
+      }
+    },
+    "elapsed_s": 67.66
+  }
+}
