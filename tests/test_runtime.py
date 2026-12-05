@@ -21,7 +21,8 @@ def test_selected_profile_auto_uses_detected_platform(monkeypatch):
 def test_jetson_profile_overrides_perception_and_network():
     perception = load_perception(profile="jetson")
     network = load_network(profile="jetson")
-    assert perception.camera.type == "auto"
+    assert perception.camera.type == "file"
+    assert perception.camera.file.endswith("jetson_sample.mp4")
     assert perception.camera.index == -1
     assert perception.detector.device == "0"
     assert perception.pose.yolo_device == "0"

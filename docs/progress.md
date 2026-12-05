@@ -797,3 +797,39 @@ Measured:
 Current live state:
 - perception 8001, brain 8002, AirLLM 8010, dashboard 8501.
 - UI health ok, AirLLM chip shows no weights until the download is completed.
+
+## Jetson preparation and verification tooling
+
+What was added:
+- Environment-backed network settings. `configs/network.yaml` now points at `http://100.118.166.8:8001`, and `PJ03_AUTH_TOKEN` overrides the placeholder token. Commit `ad38517`.
+- Jetson profile and runtime scripts. `configs/profiles/jetson.yaml` uses `data/evidence/jetson_sample.mp4`, detector imgsz 640, device 0, and 2 Hz pose. `scripts/jetson_probe.sh` records the board state. `scripts/run_jetson.sh` activates the venv and runs the perception role. Commit `614b336`.
+- JetPack 7.2 setup. `scripts/setup_jetson.sh` creates a venv with `--system-site-packages`, installs torch and torchvision from the cu132 index, installs NVIDIA runtime wheels, runs a real CUDA matmul, checks TensorRT, installs perception requirements, checks OpenCV YuNet, and can export engines. `requirements-jetson.txt` now includes OpenCV, ONNX, and ONNX simplification. Commit `9fc69b6`.
+- Asset transfer helper. `scripts/copy_jetson_assets.ps1` copies the untracked face models, pose weights, and sample video to the board. Commit `07193ff`.
+- Tegrastats parser. `common/tegrastats.py` reads RAM, GPU utilization, temperatures, power, and EMC frequency from a tegrastats line. Commit `f3b18ef`.
+- Recon fallback. `perception/recon.py` adds tegrastats power, nvpmodel output, and battery data when nvidia-smi is absent. Commit `95f5e47`.
+- Benchmark portability. Brain imports are now lazy, `--skip-brain` does not import brain modules, GPU stats fall back to tegrastats, and power state includes a tegrastats sample. Commit `583c948`.
+- Live perception benchmark. `python -m bench.benchmark --live` runs the production pipeline for a configured duration and reports camera FPS, processing FPS, latency, frame age, connected ratio, estimated dropped frames, reconnects, GPU, and power. The pipeline health now reports `frames_processed`. Commit `d4d4c64`.
+- Jetson environment verifier. `scripts/verify_jetson.py` checks Python, torch CUDA and matmul, TensorRT, OpenCV YuNet, model and sample files, runtime tools, and network settings. Commit `a1d7454`.
+- Jetson documentation rewritten for L4T R39.2.1, JetPack 7.2, CUDA 13.2, TensorRT 10.16.2.10, Python 3.12.3, sm_87, the cu132 torch path, system-site-packages venv, asset copy, live benchmark, and TensorRT export.
+
+Test output:
+
+```
+tests/test_configs.py 8 passed
+tests/test_tegrastats.py 3 passed
+tests/test_recon.py 7 passed
+tests/test_benchmark.py 8 passed
+tests/test_pipeline.py 10 passed
+tests/test_verify_jetson.py 5 passed
+full suite: 310 passed, 2 skipped
+```
+
+Known issues:
+- The setup and benchmark commands have not run on the Jetson yet. The owner must run the probe, setup, verify, and live benchmark on the board.
+- `scripts/verify_jetson.py` reports TensorRT missing on the laptop. That is expected because TensorRT is a Jetson dependency.
+- The venv must expose system site packages for TensorRT Python bindings. The setup script enforces this for a new venv.
+- TensorRT export compatibility with TensorRT 10.16.2.10 and the installed Ultralytics version is not yet verified on the board.
+- No Jetson benchmark numbers are recorded yet. Numbers must be measured on the board, not estimated.
+- The board has no `/dev/video*` device. The first on-board run uses `data/evidence/jetson_sample.mp4`.
+- The shared board must not be modified outside `/home/l2m/pranav_physical_ai`, and the 15W power mode must stay unchanged unless the owner approves.
+- The auth token is still a placeholder until the owner sets `PJ03_AUTH_TOKEN` or edits `configs/network.yaml`.
