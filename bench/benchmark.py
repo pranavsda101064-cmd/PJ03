@@ -19,10 +19,7 @@ import httpx
 import numpy as np
 import psutil
 
-from brain.hear import FasterWhisperSTT
-from brain.llm import ModelManager, vram_snapshot
-from brain.memory import FaissMemoryStore
-from brain.speak import KokoroEngine
+from common import tegrastats
 from common.config import load_brain, load_memory, load_network, load_perception
 from perception.detector import YoloDetector
 from perception.events import EventEngine
@@ -48,11 +45,29 @@ def _number(value: str) -> float | None:
         return None
 
 
-def gpu_stats() -> dict[str, Any]:
+_GPU_CACHE: tuple[float, dict[str, Any]] | None = None
+_GPU_CACHE_S = 1.0
+
+
+def _thermal_stats() -> dict[str, Any]:
+    """Return a tegrastats sample when nvidia-smi is unavailable."""
+    sample = tegrastats.sample()
+    if sample.get("available"):
+        sample["source"] = "tegrastats"
+    return sample
+
+
+def gpu_stats(force: bool = False) -> dict[str, Any]:
     """Query GPU utilization, memory, temperature, clocks, and power."""
+    global _GPU_CACHE
+    now = time.perf_counter()
+    if not force and _GPU_CACHE is not None and now - _GPU_CACHE[0] < _GPU_CACHE_S:
+        return dict(_GPU_CACHE[1])
     exe = shutil.which("nvidia-smi")
     if not exe:
-        return {"available": False}
+        result = _thermal_stats()
+        _GPU_CACHE = (now, result)
+        return dict(result)
     fields = [
         "utilization.gpu",
         "memory.used",
@@ -69,15 +84,23 @@ def gpu_stats() -> dict[str, Any]:
         timeout=10,
     )
     if proc.returncode != 0 or not proc.stdout.strip():
-        return {"available": True, "error": proc.stderr.strip() or "query failed"}
+        result = _thermal_stats()
+        _GPU_CACHE = (now, result)
+        return dict(result)
     values = [part.strip() for part in proc.stdout.strip().splitlines()[0].split(",")]
     parsed = {field.replace(".", "_"): _number(value) for field, value in zip(fields, values)}
-    return {"available": True, **parsed}
+    result = {"available": True, **parsed}
+    _GPU_CACHE = (now, result)
+    return dict(result)
 
 
 def power_state() -> dict[str, Any]:
-    """Report power mode and battery where available."""
-    state: dict[str, Any] = {"nvpmodel": None, "battery": None}
+    """Report power mode, battery, and tegrastats where available."""
+    state: dict[str, Any] = {
+        "nvpmodel": None,
+        "battery": None,
+        "tegrastats": tegrastats.sample(),
+    }
     if shutil.which("nvpmodel"):
         proc = subprocess.run(["nvpmodel", "-q"], capture_output=True, text=True, timeout=10)
         state["nvpmodel"] = proc.stdout.strip() or proc.stderr.strip()
@@ -255,6 +278,11 @@ def _encode_image(path: Path, max_side: int = 320) -> str:
 
 def benchmark_brain(memory_items: int, repeats: int) -> dict[str, Any]:
     """Measure LLM latency, VRAM, swaps, STT, TTS, memory, and end to end."""
+    from brain.hear import FasterWhisperSTT
+    from brain.llm import ModelManager, vram_snapshot
+    from brain.memory import FaissMemoryStore
+    from brain.speak import KokoroEngine
+
     brain = load_brain()
     network = load_network()
     host = brain.llm.host
@@ -458,6 +486,14 @@ def render_markdown(data: dict[str, Any]) -> str:
     lines += ["## Power and clocks", ""]
     lines.append(f"- nvpmodel: {power.get('nvpmodel')}")
     lines.append(f"- battery: {power.get('battery')}")
+    tegra = power.get("tegrastats", {})
+    if tegra.get("available"):
+        lines.append(
+            f"- tegrastats: RAM {tegra.get('ram_used_mb')}/{tegra.get('ram_total_mb')} MB, "
+            f"GPU util {tegra.get('gpu_util_percent')} percent, "
+            f"CPU {tegra.get('cpu_temp_c')} C, GPU {tegra.get('gpu_temp_c')} C, "
+            f"power {tegra.get('power_w')} W"
+        )
     lines.append(
         f"- GPU clocks: graphics {gpu_now.get('clocks_current_graphics')} MHz, "
         f"memory {gpu_now.get('clocks_current_memory')} MHz"
@@ -572,6 +608,16 @@ def write_report(data: dict[str, Any], output_dir: Path = DOCS_DIR) -> tuple[Pat
     return json_path, md_path
 
 
+def _vram_snapshot_safe() -> dict[str, Any]:
+    """Return a VRAM snapshot without importing brain modules when skipped."""
+    try:
+        from brain.llm import vram_snapshot
+
+        return vram_snapshot()
+    except Exception as exc:
+        return {"available": False, "error": str(exc)}
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run benchmarks and write the report."""
     parser = argparse.ArgumentParser(description="PJ03 benchmarks")
@@ -589,7 +635,7 @@ def main(argv: list[str] | None = None) -> int:
         "environment": gather_info(),
         "gpu": gpu_stats(),
         "power": power_state(),
-        "vram": vram_snapshot(),
+        "vram": {"available": False, "reason": "brain skipped"} if args.skip_brain else _vram_snapshot_safe(),
         "notes": [
             "Numbers are measured on this machine only.",
             "Perception stages run on a repeated single still image, so tracking continuity is synthetic.",

@@ -11,6 +11,13 @@ from bench import benchmark
 
 ROOT = Path(__file__).resolve().parent.parent
 MODELS = ROOT / "models"
+
+
+@pytest.fixture(autouse=True)
+def reset_gpu_cache():
+    benchmark._GPU_CACHE = None
+    yield
+    benchmark._GPU_CACHE = None
 WEIGHTS = ROOT / "yolo11n.pt"
 NEEDS = (
     (MODELS / "face_detection_yunet_2023mar.onnx").is_file()
@@ -66,6 +73,27 @@ def synthetic_data() -> dict:
         },
         "notes": ["measured"],
     }
+
+
+def test_gpu_stats_uses_tegrastats_when_nvidia_smi_missing(monkeypatch):
+    monkeypatch.setattr(benchmark.shutil, "which", lambda _: None)
+    monkeypatch.setattr(
+        benchmark.tegrastats,
+        "sample",
+        lambda: {"available": True, "power_w": 5.0, "gpu_util_percent": 40.0},
+    )
+    stats = benchmark.gpu_stats(force=True)
+    assert stats["source"] == "tegrastats"
+    assert stats["power_w"] == 5.0
+
+
+def test_power_state_includes_tegrastats(monkeypatch):
+    monkeypatch.setattr(
+        benchmark.tegrastats,
+        "sample",
+        lambda: {"available": True, "power_w": 4.5},
+    )
+    assert benchmark.power_state()["tegrastats"]["power_w"] == 4.5
 
 
 def test_write_report_has_no_placeholders(tmp_path):
