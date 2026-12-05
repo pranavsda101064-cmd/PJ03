@@ -864,5 +864,6 @@ Known issues:
 - AirLLM deep mode remains unavailable because the safetensors shards are incomplete.
 - TensorRT export is still unverified on TensorRT 10.16.2.10.
 - Benchmark instrumentation was fixed after the run: lowercase tegrastats temperatures, nvidia-smi unsupported fallback, and load-time GPU/power sampling. Final numbers must be rerun on the board.
-- Local verification after the fixes: `314 passed, 2 skipped in 264.11s` using `.venv\Scripts\python.exe -m pytest -o addopts="" -q`.
+- Local verification after the fixes: `315 passed, 2 skipped in 379.81s` using `.venv\Scripts\python.exe -m pytest -o addopts="" -q`.
 - The two live Ollama tests initially failed with a CPU_REPACK allocation error while the background brain-node held the vision model. After stopping the background stack, both passed. This is a resource contention note, not a code failure.
+- Local smoke benchmark on the laptop with `data/evidence/track_demo.mp4` confirmed load-time GPU and power sampling. The first cold run processed 0 frames because the CPU pipeline needed longer than the 2 second warmup. The benchmark now waits up to a configurable timeout for the first processed frame before measuring. The rerun processed 87 frames at 8.66 FPS, camera 12.895 FPS, latency mean 83.981 ms, GPU 9 percent, power 7.01 W. This is a laptop smoke run, not the final Jetson benchmark.

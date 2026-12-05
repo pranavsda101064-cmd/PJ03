@@ -227,6 +227,7 @@ def benchmark_perception_live(
     source: str | None = None,
     seconds: float = 10.0,
     warmup_s: float = 2.0,
+    first_frame_timeout_s: float = 30.0,
 ) -> dict[str, Any]:
     """Measure the running perception pipeline against a live or file source."""
     cfg = load_perception()
@@ -238,6 +239,11 @@ def benchmark_perception_live(
     try:
         pipeline.start()
         time.sleep(max(0.0, warmup_s))
+        first_frame_deadline = time.perf_counter() + max(0.0, first_frame_timeout_s)
+        while time.perf_counter() < first_frame_deadline:
+            if int(pipeline.health().get("frames_processed", 0)) > 0:
+                break
+            time.sleep(0.1)
         baseline = pipeline.health()
         frames_start = int(baseline.get("frames_processed", 0))
         measure_start = time.perf_counter()
@@ -270,6 +276,7 @@ def benchmark_perception_live(
         "source": cfg.camera.model_dump(),
         "duration_s": round(measure_s, 2),
         "warmup_s": round(warmup_s, 2),
+        "first_frame_timeout_s": round(first_frame_timeout_s, 2),
         "frames_processed": frames,
         "processing_fps": processing_fps,
         "camera_fps": camera_fps,
@@ -758,6 +765,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--live-source", default=None, help="File, RTSP/MJPEG URL, or webcam index")
     parser.add_argument("--live-seconds", type=float, default=10.0)
     parser.add_argument("--live-warmup", type=float, default=2.0)
+    parser.add_argument("--live-first-frame-timeout", type=float, default=30.0)
     args = parser.parse_args(argv)
 
     data: dict[str, Any] = {
@@ -775,6 +783,7 @@ def main(argv: list[str] | None = None) -> int:
             "STT, TTS, and end to end share the CPU with each other in one run, so latencies include some contention.",
             "End to end brain time is wall clock from speech end to first synthesized reply audio; loudspeaker playback is excluded.",
             "Live perception uses the configured camera source and the full production pipeline, including tracking, face, pose, events, and annotation.",
+            "Live perception waits for the first processed frame, up to the configured timeout, before starting the measurement.",
             "Estimated dropped frames compare measured camera FPS with measured processing FPS over the same window.",
         ],
     }
@@ -783,6 +792,7 @@ def main(argv: list[str] | None = None) -> int:
             args.live_source,
             args.live_seconds,
             args.live_warmup,
+            args.live_first_frame_timeout,
         )
         data["gpu"] = data["perception_live"].get("gpu", data["gpu"])
         data["power"] = data["perception_live"].get("power", data["power"])

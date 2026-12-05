@@ -206,6 +206,30 @@ def test_live_perception_samples_load_before_stop(monkeypatch):
     assert events.index("power") < events.index("stop")
 
 
+def test_live_perception_waits_for_first_frame(monkeypatch):
+    calls = {"n": 0}
+
+    class Pipeline(FakeLivePipeline):
+        def health(self):
+            calls["n"] += 1
+            health = super().health()
+            if calls["n"] <= 2:
+                health["frames_processed"] = 0
+            return health
+
+    monkeypatch.setattr(benchmark, "PerceptionPipeline", Pipeline)
+    monkeypatch.setattr(benchmark, "gpu_stats", lambda force=False: {"available": False})
+    monkeypatch.setattr(benchmark, "power_state", lambda: {"nvpmodel": None})
+    result = benchmark.benchmark_perception_live(
+        None,
+        0.1,
+        0.0,
+        first_frame_timeout_s=1.0,
+    )
+    assert calls["n"] >= 3
+    assert result["frames_processed"] > 0
+
+
 def test_power_state_includes_tegrastats(monkeypatch):
     monkeypatch.setattr(
         benchmark.tegrastats,
