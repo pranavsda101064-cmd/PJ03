@@ -67,6 +67,7 @@ def test_upload_image_switches_source(monkeypatch, tmp_path):
 
     monkeypatch.setattr(server, "save_upload", fake_save)
     monkeypatch.setattr(server, "_switch_source", fake_switch)
+    monkeypatch.setattr(server, "_is_remote_perception", lambda: False)
     image = np.zeros((24, 32, 3), dtype=np.uint8)
     ok, buffer = cv2.imencode(".jpg", image)
     assert ok
@@ -78,6 +79,40 @@ def test_upload_image_switches_source(monkeypatch, tmp_path):
     assert captured["type"] == "file"
     assert str(captured["path"]).endswith(".mp4")
     assert Path(captured["path"]).is_file()
+
+
+def test_upload_forwards_to_remote_perception(monkeypatch, tmp_path):
+    captured = {}
+
+    def fake_save(name, data):
+        path = tmp_path / "picture.jpg"
+        path.write_bytes(data)
+        return path
+
+    def fake_forward(path, note):
+        captured["path"] = path
+        captured["note"] = note
+        return {
+            "source": {"type": "file", "file": path.name},
+            "file": path.name,
+            "path": "/jetson/uploads/" + path.name,
+            "note": note,
+        }, None
+
+    monkeypatch.setattr(server, "save_upload", fake_save)
+    monkeypatch.setattr(server, "_is_remote_perception", lambda: True)
+    monkeypatch.setattr(server, "_forward_upload", fake_forward)
+    image = np.zeros((24, 32, 3), dtype=np.uint8)
+    ok, buffer = cv2.imencode(".jpg", image)
+    assert ok
+    response = client.post(
+        "/api/upload",
+        files={"file": ("elephant.jpg", buffer.tobytes(), "image/jpeg")},
+    )
+    assert response.status_code == 200
+    assert captured["path"].suffix == ".mp4"
+    assert captured["path"].is_file()
+    assert response.json()["path"].startswith("/jetson/uploads/")
 
 
 def test_source_presets(monkeypatch):

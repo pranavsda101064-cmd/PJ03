@@ -10,6 +10,7 @@ import subprocess
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 import uvicorn
@@ -113,6 +114,35 @@ def _transcode_video(path: Path) -> tuple[Path, str | None]:
     return path, (result.stderr or "transcode failed")[-300:]
 
 
+def _is_remote_perception() -> bool:
+    """Return True when perception is not on this machine."""
+    host = urlparse(PERCEPTION).hostname
+    return host not in {None, "127.0.0.1", "localhost", "::1"}
+
+
+def _forward_upload(path: Path, note: str | None) -> tuple[dict[str, Any] | None, str | None]:
+    """Send prepared media to a remote perception node and switch its source."""
+    try:
+        with path.open("rb") as handle:
+            files = {"file": (path.name, handle, "video/mp4")}
+            data = {"target_fps": "15"}
+            with httpx.Client(timeout=600.0) as client:
+                response = client.post(
+                    PERCEPTION + "/upload",
+                    headers=HEADERS,
+                    files=files,
+                    data=data,
+                )
+        if response.status_code >= 400:
+            return None, response.text
+        payload = response.json()
+        if note and not payload.get("note"):
+            payload["note"] = note
+        return payload, None
+    except Exception as exc:
+        return None, str(exc)
+
+
 @app.get("/")
 def index() -> FileResponse:
     return FileResponse(STATIC / "index.html")
@@ -211,6 +241,11 @@ def upload(file: UploadFile = File(...)) -> JSONResponse:
             raise HTTPException(status_code=400, detail=f"cannot convert image: {exc}") from exc
     else:
         media_path, note = _transcode_video(path)
+    if _is_remote_perception():
+        payload, error = _forward_upload(media_path, note)
+        if error:
+            return JSONResponse({"error": error}, status_code=502)
+        return JSONResponse(payload)
     source, error = _switch_source(
         {"type": "file", "path": str(media_path.resolve()), "target_fps": 15}
     )

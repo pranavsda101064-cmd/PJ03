@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import time
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -122,6 +123,36 @@ def test_zones_get_and_post():
     assert "front" in response.json()["zones"]
     bad = client.post("/zones", json={"x": [[0, 0], [1, 1]]}, headers=headers)
     assert bad.status_code == 400
+
+
+def test_upload_image_switches_source(monkeypatch, tmp_path):
+    client, headers = make_client()
+    monkeypatch.setattr("perception.api.UPLOADS", tmp_path)
+    image = np.zeros((24, 32, 3), dtype=np.uint8)
+    ok, buffer = cv2.imencode(".jpg", image)
+    assert ok
+    response = client.post(
+        "/upload",
+        headers=headers,
+        files={"file": ("elephant.jpg", buffer.tobytes(), "image/jpeg")},
+        data={"target_fps": "15"},
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["path"].endswith(".mp4")
+    assert Path(payload["path"]).is_file()
+    assert payload["source"]["file"].endswith(".mp4")
+    assert payload["note"] == "image converted to a looping video"
+
+
+def test_upload_rejects_unsupported_type():
+    client, headers = make_client()
+    response = client.post(
+        "/upload",
+        headers=headers,
+        files={"file": ("evil.txt", b"not media", "text/plain")},
+    )
+    assert response.status_code == 400
 
 
 def test_websocket_receives_event_fast():

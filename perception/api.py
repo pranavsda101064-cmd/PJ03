@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 import secrets
+from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import Body, Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
+from common.media import IMAGE_SUFFIXES, MAX_UPLOAD_BYTES, UPLOADS, VIDEO_SUFFIXES, prepare_media
 from common.schemas import Event, FrameSample, JobStatus, State
 
 
@@ -170,6 +172,42 @@ def create_app(pipeline: Any, auth_token: str, jobs: Any | None = None) -> FastA
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"source switch failed: {exc}") from exc
+
+    @app.post("/upload")
+    def upload(
+        file: UploadFile = File(...),
+        target_fps: int = Form(default=15),
+        _: None = Depends(require_token),
+    ) -> dict[str, Any]:
+        suffix = Path(file.filename or "").suffix.lower()
+        if suffix not in IMAGE_SUFFIXES and suffix not in VIDEO_SUFFIXES:
+            raise HTTPException(status_code=400, detail="unsupported file type")
+        data = file.file.read()
+        if not data:
+            raise HTTPException(status_code=400, detail="empty upload")
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="file is too large")
+        try:
+            media_path = prepare_media(file.filename or "upload", data, UPLOADS)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"cannot prepare media: {exc}") from exc
+        try:
+            source = pipeline.set_source(
+                {
+                    "type": "file",
+                    "path": str(media_path.resolve()),
+                    "target_fps": max(1, min(60, int(target_fps))),
+                }
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"source switch failed: {exc}") from exc
+        note = "image converted to a looping video" if suffix in IMAGE_SUFFIXES else None
+        return {
+            "source": source,
+            "file": media_path.name,
+            "path": str(media_path.resolve()),
+            "note": note,
+        }
 
     @app.get("/evidence/{name}")
     def evidence(name: str, _: None = Depends(require_token)) -> Response:
