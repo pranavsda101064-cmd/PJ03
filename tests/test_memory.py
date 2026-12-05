@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -35,6 +36,19 @@ class FakeEmbedder:
         return np.vstack(vectors)
 
 
+class BlockingEmbedder:
+    def __init__(self, dim: int = 4):
+        self.dim = dim
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def encode(self, texts):
+        self.started.set()
+        if not self.release.wait(timeout=5.0):
+            raise RuntimeError("embedding was not released")
+        return np.ones((len(texts), self.dim), dtype=np.float32)
+
+
 def make_store(tmp_path: Path, embedder=None) -> FaissMemoryStore:
     cfg = load_memory()
     cfg.index.path = str(tmp_path / "memory.faiss")
@@ -54,6 +68,45 @@ def test_semantic_search_finds_keys(tmp_path):
         hits = store.search("where did I put my keys", k=2)
         assert hits
         assert "keys" in hits[0].text.lower()
+    finally:
+        store.close()
+
+
+def test_search_embedding_does_not_block_count(tmp_path):
+    store = make_store(tmp_path)
+    store.add("keys in the blue bag", {"type": "note", "ts": 1.0})
+    blocker = BlockingEmbedder()
+    store.embedder = blocker
+    errors: list[BaseException] = []
+
+    def run_search() -> None:
+        try:
+            store.search("keys", k=1)
+        except BaseException as exc:
+            errors.append(exc)
+
+    search_thread = threading.Thread(target=run_search, daemon=True)
+    search_thread.start()
+    assert blocker.started.wait(timeout=2.0)
+
+    count_result: list[int] = []
+
+    def run_count() -> None:
+        count_result.append(store.count())
+
+    count_thread = threading.Thread(target=run_count, daemon=True)
+    count_thread.start()
+    count_thread.join(timeout=0.5)
+    blocked = count_thread.is_alive()
+    blocker.release.set()
+    search_thread.join(timeout=5.0)
+    count_thread.join(timeout=5.0)
+    try:
+        assert not blocked, "memory count blocked while search was embedding"
+        assert count_result == [1]
+        assert not search_thread.is_alive()
+        assert not count_thread.is_alive()
+        assert not errors
     finally:
         store.close()
 

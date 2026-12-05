@@ -193,6 +193,14 @@ def test_scene_guard_forces_scene_state_when_model_skips():
     assert "five elephants" in reply.text.lower()
 
 
+def test_scene_guard_forces_scene_state_for_who_is_in_view():
+    manager = ScriptedManager([LLMReply(text="I can see people.")])
+    agent, perception, _, _, _ = make_agent(manager)
+    reply = agent.handle("Who is in view?", speak=False)
+    assert reply.tools == ["get_scene_state"]
+    assert perception.state_calls == 1
+
+
 def test_vision_intent_forces_ask_about_view():
     manager = ScriptedManager([LLMReply(text="I cannot see it."), LLMReply(text="A cup is on the desk.")])
     agent, _, vision, _, _ = make_agent(manager)

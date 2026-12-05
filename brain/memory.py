@@ -26,23 +26,26 @@ class BgeEmbedder:
         self.model_name = model_name
         self.device = device
         self._model: Any = None
+        self._lock = threading.RLock()
 
     def _ensure(self) -> Any:
-        if self._model is None:
-            from sentence_transformers import SentenceTransformer
+        with self._lock:
+            if self._model is None:
+                from sentence_transformers import SentenceTransformer
 
-            self._model = SentenceTransformer(self.model_name, device=self.device)
-        return self._model
+                self._model = SentenceTransformer(self.model_name, device=self.device)
+            return self._model
 
     def encode(self, texts: list[str]) -> np.ndarray:
         """Return L2 normalized float32 embeddings."""
-        model = self._ensure()
-        vectors = model.encode(
-            list(texts),
-            normalize_embeddings=True,
-            convert_to_numpy=True,
-            show_progress_bar=False,
-        )
+        with self._lock:
+            model = self._ensure()
+            vectors = model.encode(
+                list(texts),
+                normalize_embeddings=True,
+                convert_to_numpy=True,
+                show_progress_bar=False,
+            )
         return np.asarray(vectors, dtype=np.float32)
 
 
@@ -176,8 +179,11 @@ class FaissMemoryStore(MemoryStore):
         with self._lock:
             if self.index.ntotal == 0:
                 return []
-            vector = self._embed([query])
-            faiss.normalize_L2(vector)
+        vector = self._embed([query])
+        faiss.normalize_L2(vector)
+        with self._lock:
+            if self.index.ntotal == 0:
+                return []
             search_k = min(self.index.ntotal, max(k * 5, k))
             scores, rows = self.index.search(vector, search_k)
         pairs = [(int(row), float(score)) for row, score in zip(rows[0], scores[0]) if row >= 0]
