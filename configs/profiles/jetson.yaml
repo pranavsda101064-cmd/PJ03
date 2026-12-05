@@ -4,7 +4,8 @@ network:
     port: 8001
 perception:
   camera:
-    type: auto
+    type: file
+    file: data/evidence/jetson_sample.mp4
     index: -1
     probe_max: 8
     backend: auto
@@ -13,6 +14,6 @@ perception:
     imgsz: 640
   pose:
     yolo_device: "0"
-    max_hz: 5
+    max_hz: 2
   classifier:
     device: "0"

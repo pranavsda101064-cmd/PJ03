@@ -48,6 +48,19 @@ def test_perception_config():
     assert cfg.pose.max_hz == 2
     assert "center" in cfg.zones
 
+def test_jetson_profile():
+    network = load_network(profile="jetson")
+    assert network.perception.host == "0.0.0.0"
+    per = load_perception(profile="jetson")
+    assert per.camera.type == "file"
+    assert per.camera.file == "data/evidence/jetson_sample.mp4"
+    assert per.detector.device == "0"
+    assert per.detector.imgsz == 640
+    assert per.pose.yolo_device == "0"
+    assert per.pose.max_hz == 2
+    assert per.classifier.device == "0"
+
+
 def test_brain_config():
     cfg = load_brain()
     assert cfg.llm.backend == "ollama"
