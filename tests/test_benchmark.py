@@ -75,6 +75,79 @@ def synthetic_data() -> dict:
     }
 
 
+class FakeLivePipeline:
+    def __init__(self, cfg, network):
+        self.frames = 0
+        self.cfg = cfg
+        self.network = network
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def health(self):
+        self.frames += 10
+        return {
+            "fps": 10.0,
+            "latency_ms": 20.0,
+            "frames_processed": self.frames,
+            "camera": {
+                "fps": 12.0,
+                "frame_age_s": 0.05,
+                "reconnects": 0,
+                "connected": True,
+            },
+        }
+
+
+def test_camera_config_for_live_sources(tmp_path):
+    base = benchmark.load_perception().camera
+    video = tmp_path / "sample.mp4"
+    video.write_bytes(b"x")
+    assert benchmark._camera_config_for_source(base, str(video)).type == "file"
+    assert benchmark._camera_config_for_source(base, "rtsp://cam").type == "rtsp"
+    assert benchmark._camera_config_for_source(base, "http://cam/mjpeg").type == "mjpeg"
+    assert benchmark._camera_config_for_source(base, "2").index == 2
+    with pytest.raises(ValueError):
+        benchmark._camera_config_for_source(base, "not-a-source")
+
+
+def test_live_perception_benchmark(monkeypatch):
+    monkeypatch.setattr(benchmark, "PerceptionPipeline", FakeLivePipeline)
+    monkeypatch.setattr(benchmark, "gpu_stats", lambda: {"available": False})
+    monkeypatch.setattr(benchmark, "power_state", lambda: {"nvpmodel": None})
+    result = benchmark.benchmark_perception_live(None, 0.25, 0.0)
+    assert result["frames_processed"] > 0
+    assert result["processing_fps"] > 0
+    assert result["camera_fps"]["mean"] == 12.0
+    assert result["connected_ratio"] == 1.0
+    assert result["source"]["type"] == "auto"
+
+
+def test_main_live_mode_writes_report(monkeypatch, tmp_path):
+    monkeypatch.setattr(benchmark, "PerceptionPipeline", FakeLivePipeline)
+    monkeypatch.setattr(benchmark, "gpu_stats", lambda: {"available": False})
+    monkeypatch.setattr(benchmark, "power_state", lambda: {"nvpmodel": None})
+    code = benchmark.main(
+        [
+            "--live",
+            "--live-seconds",
+            "0.2",
+            "--live-warmup",
+            "0",
+            "--skip-brain",
+            "--output-dir",
+            str(tmp_path),
+        ]
+    )
+    assert code == 0
+    payload = json.loads((tmp_path / "benchmarks.json").read_text(encoding="utf-8"))
+    assert payload["perception_live"]["frames_processed"] > 0
+    assert "brain" not in payload
+
+
 def test_gpu_stats_uses_tegrastats_when_nvidia_smi_missing(monkeypatch):
     monkeypatch.setattr(benchmark.shutil, "which", lambda _: None)
     monkeypatch.setattr(
@@ -105,6 +178,28 @@ def test_write_report_has_no_placeholders(tmp_path):
     assert "# PJ03 Benchmarks" in text
     assert "TODO" not in text
     assert "placeholder" not in text.lower()
+
+
+def test_write_report_renders_live_perception(tmp_path):
+    data = synthetic_data()
+    data["perception_live"] = {
+        "source": {"type": "file", "file": "sample.mp4"},
+        "duration_s": 10.0,
+        "warmup_s": 2.0,
+        "frames_processed": 100,
+        "processing_fps": 10.0,
+        "camera_fps": {"mean": 12.0, "p95": 13.0, "max": 14.0},
+        "latency_ms": {"mean": 20.0, "p95": 30.0, "max": 40.0},
+        "frame_age_s": {"mean": 0.05, "p95": 0.1, "max": 0.2},
+        "connected_ratio": 1.0,
+        "estimated_dropped_frames": 20,
+        "reconnects": 0,
+    }
+    _, md_path = benchmark.write_report(data, tmp_path)
+    text = md_path.read_text(encoding="utf-8")
+    assert "## Live perception" in text
+    assert "Processing FPS" in text
+    assert "12.0" in text
 
 
 @pytest.mark.skipif(not NEEDS, reason="benchmark models or weights not present")

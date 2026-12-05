@@ -89,6 +89,7 @@ class PerceptionPipeline:
         self._latest_annotated: np.ndarray | None = None
         self._last_ts = -1.0
         self._started = time.time()
+        self._frames_processed = 0
         self._fps = FPSMeter(window=30)
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
@@ -138,6 +139,7 @@ class PerceptionPipeline:
         history_raw = _fit_sample_frame(frame)
         history_annotated = _fit_sample_frame(annotated)
         with self._lock:
+            self._frames_processed += 1
             for event in new_events:
                 self._history.append(event)
                 self._recent.append(event)
@@ -323,6 +325,7 @@ class PerceptionPipeline:
             self._frames.clear()
             self._species.clear()
             self._last_ts = -1.0
+            self._frames_processed = 0
             self._fps = FPSMeter(window=30)
             self._state = State(ts=time.time(), fps=0.0, latency_ms=0.0)
             self._latest = None
@@ -361,6 +364,7 @@ class PerceptionPipeline:
             "fps": round(state.fps, 2),
             "uptime_s": round(time.time() - self._started, 1),
             "latency_ms": round(state.latency_ms, 2),
+            "frames_processed": self._frames_processed,
             "tracks": len(state.tracks),
             "admin_present": state.admin_present,
             "events": history,

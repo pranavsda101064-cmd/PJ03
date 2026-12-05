@@ -20,10 +20,11 @@ import numpy as np
 import psutil
 
 from common import tegrastats
-from common.config import load_brain, load_memory, load_network, load_perception
+from common.config import CameraConfig, load_brain, load_memory, load_network, load_perception
 from perception.detector import YoloDetector
 from perception.events import EventEngine
 from perception.face import AdminFaceMatcher
+from perception.pipeline import PerceptionPipeline
 from perception.pose import create_pose_estimator
 from perception.recon import gather_info
 from perception.tracker import UltralyticsByteTrack
@@ -186,6 +187,97 @@ def benchmark_perception(source: Path, frames: int) -> dict[str, Any]:
     }
     shutil.rmtree(evidence, ignore_errors=True)
     return result
+
+
+def _camera_config_for_source(base: CameraConfig, source: str) -> CameraConfig:
+    """Turn a CLI source string into a camera config."""
+    path = Path(source)
+    if path.is_file():
+        return base.model_copy(update={"type": "file", "file": str(path), "url": None})
+    if source.startswith(("rtsp://", "rtsps://")):
+        return base.model_copy(update={"type": "rtsp", "url": source, "file": None})
+    if source.startswith(("http://", "https://")):
+        return base.model_copy(update={"type": "mjpeg", "url": source, "file": None})
+    try:
+        index = int(source)
+    except ValueError as exc:
+        raise ValueError(f"live source is not a file, URL, or webcam index: {source}") from exc
+    return base.model_copy(
+        update={"type": "webcam", "index": index, "file": None, "url": None}
+    )
+
+
+def _summary(values: list[float]) -> dict[str, float | None]:
+    """Return mean, p95, and max for a numeric list."""
+    cleaned = [value for value in values if value is not None]
+    if not cleaned:
+        return {"mean": None, "p95": None, "max": None}
+    ordered = sorted(cleaned)
+    index = min(len(ordered) - 1, max(0, int(round(0.95 * (len(ordered) - 1)))))
+    return {
+        "mean": round(statistics.mean(ordered), 3),
+        "p95": round(ordered[index], 3),
+        "max": round(ordered[-1], 3),
+    }
+
+
+def benchmark_perception_live(
+    source: str | None = None,
+    seconds: float = 10.0,
+    warmup_s: float = 2.0,
+) -> dict[str, Any]:
+    """Measure the running perception pipeline against a live or file source."""
+    cfg = load_perception()
+    if source:
+        cfg.camera = _camera_config_for_source(cfg.camera, source)
+    pipeline = PerceptionPipeline(cfg, None)
+    samples: list[dict[str, Any]] = []
+    started = time.perf_counter()
+    try:
+        pipeline.start()
+        time.sleep(max(0.0, warmup_s))
+        baseline = pipeline.health()
+        frames_start = int(baseline.get("frames_processed", 0))
+        measure_start = time.perf_counter()
+        while time.perf_counter() - measure_start < max(seconds, 0.1):
+            samples.append(pipeline.health())
+            time.sleep(0.1)
+        measure_s = time.perf_counter() - measure_start
+        final = pipeline.health()
+    finally:
+        pipeline.stop()
+
+    frames = max(0, int(final.get("frames_processed", 0)) - frames_start)
+    camera_values = [sample.get("camera", {}) for sample in samples]
+    camera_fps = _summary([item.get("fps") for item in camera_values])
+    latency = _summary([sample.get("latency_ms") for sample in samples])
+    frame_age = _summary([item.get("frame_age_s") for item in camera_values])
+    connected = [bool(item.get("connected", True)) for item in camera_values]
+    final_camera = final.get("camera", {})
+    baseline_camera = baseline.get("camera", {})
+    reconnects = max(
+        0,
+        int(final_camera.get("reconnects", 0)) - int(baseline_camera.get("reconnects", 0)),
+    )
+    processing_fps = round(frames / measure_s, 2) if measure_s > 0 else None
+    camera_mean = camera_fps["mean"] or 0.0
+    estimated_drops = max(0, int(round((camera_mean - (processing_fps or 0.0)) * measure_s)))
+    return {
+        "source": cfg.camera.model_dump(),
+        "duration_s": round(measure_s, 2),
+        "warmup_s": round(warmup_s, 2),
+        "frames_processed": frames,
+        "processing_fps": processing_fps,
+        "camera_fps": camera_fps,
+        "latency_ms": latency,
+        "frame_age_s": frame_age,
+        "connected_ratio": round(sum(connected) / len(connected), 3) if connected else None,
+        "estimated_dropped_frames": estimated_drops,
+        "reconnects": reconnects,
+        "gpu": gpu_stats(),
+        "power": power_state(),
+        "elapsed_s": round(time.perf_counter() - started, 2),
+    }
 
 
 def _ollama_chat(host: str, model: str, prompt: str, max_tokens: int, keep_alive: int) -> dict[str, Any]:
@@ -528,6 +620,36 @@ def render_markdown(data: dict[str, Any]) -> str:
             )
         lines += [""]
 
+    live = data.get("perception_live")
+    if live:
+        camera = live.get("camera_fps", {})
+        latency = live.get("latency_ms", {})
+        age = live.get("frame_age_s", {})
+        lines += [
+            "## Live perception",
+            "",
+            f"Source: {live.get('source')}",
+            f"Duration: {live.get('duration_s')} s after {live.get('warmup_s')} s warmup",
+            "",
+            _md_table(
+                {
+                    "Frames processed": live.get("frames_processed"),
+                    "Processing FPS": live.get("processing_fps"),
+                    "Camera FPS mean": camera.get("mean"),
+                    "Camera FPS p95": camera.get("p95"),
+                    "Latency ms mean": latency.get("mean"),
+                    "Latency ms p95": latency.get("p95"),
+                    "Frame age s mean": age.get("mean"),
+                    "Frame age s p95": age.get("p95"),
+                    "Connected ratio": live.get("connected_ratio"),
+                    "Estimated dropped frames": live.get("estimated_dropped_frames"),
+                    "Reconnects": live.get("reconnects"),
+                },
+                ["Metric", "Value"],
+            ),
+            "",
+        ]
+
     brain = data.get("brain")
     if brain:
         lines += ["## Brain", "", f"Text model: {brain.get('text_model')}, vision model: {brain.get('vision_model')}", ""]
@@ -628,6 +750,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-dir", default=str(DOCS_DIR))
     parser.add_argument("--skip-perception", action="store_true")
     parser.add_argument("--skip-brain", action="store_true")
+    parser.add_argument("--live", action="store_true", help="Benchmark the running camera pipeline")
+    parser.add_argument("--live-source", default=None, help="File, RTSP/MJPEG URL, or webcam index")
+    parser.add_argument("--live-seconds", type=float, default=10.0)
+    parser.add_argument("--live-warmup", type=float, default=2.0)
     args = parser.parse_args(argv)
 
     data: dict[str, Any] = {
@@ -644,9 +770,17 @@ def main(argv: list[str] | None = None) -> int:
             "VRAM deltas are measured after unloading models and waiting for release; baseline and used values are in benchmarks.json.",
             "STT, TTS, and end to end share the CPU with each other in one run, so latencies include some contention.",
             "End to end brain time is wall clock from speech end to first synthesized reply audio; loudspeaker playback is excluded.",
+            "Live perception uses the configured camera source and the full production pipeline, including tracking, face, pose, events, and annotation.",
+            "Estimated dropped frames compare measured camera FPS with measured processing FPS over the same window.",
         ],
     }
-    if not args.skip_perception:
+    if args.live:
+        data["perception_live"] = benchmark_perception_live(
+            args.live_source,
+            args.live_seconds,
+            args.live_warmup,
+        )
+    elif not args.skip_perception:
         data["perception"] = benchmark_perception(Path(args.source), args.frames)
     if not args.skip_brain:
         data["brain"] = benchmark_brain(args.memory_items, args.repeats)

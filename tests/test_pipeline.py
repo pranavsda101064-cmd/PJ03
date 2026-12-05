@@ -130,6 +130,7 @@ def test_snapshot_and_health(tmp_path):
     health = pipeline.health()
     assert health["status"] == "ok"
     assert health["tracks"] == 1
+    assert health["frames_processed"] == 1
 
 
 def test_events_filter(tmp_path):
