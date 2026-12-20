@@ -1,0 +1,26 @@
+﻿dataset:
+  root: data/datasets
+  yaml: data/datasets/elephant_crossing/data.yaml
+  classes: [elephant, train, person, cow, buffalo, rhino, zebra]
+  sources:
+    coco:
+      enabled: true
+    local:
+      enabled: false
+  max_images_per_class: 1200
+  val_fraction: 0.15
+  test_fraction: 0.05
+detector:
+  base_weights: yolo11s.pt
+  imgsz: 512
+  epochs: 60
+  batch: 4
+  device: 0
+  freeze: 0
+  patience: 20
+  workers: 0
+  amp: true
+  project: runs/detect
+  name: elephant_crossing
+  export_onnx: true
+  export_imgsz: 512

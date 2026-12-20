@@ -1,0 +1,29 @@
+{
+  "finished_at": "2026-12-19 16:27:57",
+  "epochs_completed": 14,
+  "corpus": {
+    "train": 22709,
+    "val": 2931,
+    "test": 410,
+    "total": 26050
+  },
+  "weights": "models/elephant_crossing_best.pt",
+  "onnx": "models/elephant_crossing_best.onnx",
+  "val": {
+    "map50": 0.689,
+    "map50_95": 0.5235,
+    "precision": 0.6836,
+    "recall": 0.6838
+  },
+  "test": {
+    "map50": 0.964,
+    "map50_95": 0.8271,
+    "precision": 0.9502,
+    "recall": 0.8854
+  },
+  "tree_fp": {
+    "neg_images": 253,
+    "fp_images": 31,
+    "fp_rate": 0.1225
+  }
+}

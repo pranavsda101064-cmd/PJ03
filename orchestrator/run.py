@@ -192,13 +192,16 @@ def resolve_role(requested: str, network: NetworkConfig) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point for the orchestrator."""
-    parser = argparse.ArgumentParser(description="PJ03 orchestrator")
+    parser = argparse.ArgumentParser(description="Elephant Crossing orchestrator")
     parser.add_argument(
         "--role",
         required=True,
         help="auto, jetson, brain-node, perception, brain, all, or laptop",
     )
+    parser.add_argument("--profile", default=None, help="config profile override")
     args = parser.parse_args(argv)
+    if args.profile:
+        os.environ["PJ03_PROFILE"] = args.profile
 
     configure_logging()
     cfg = load_orchestrator()

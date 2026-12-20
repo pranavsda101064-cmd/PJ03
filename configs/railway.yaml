@@ -1,0 +1,19 @@
+﻿railway:
+  name: "Elephant Crossing"
+  track_zone: [[0.10, 0.45], [0.90, 0.45], [0.90, 0.75], [0.10, 0.75]]
+  danger_zone: [[0.05, 0.35], [0.95, 0.35], [0.95, 0.85], [0.05, 0.85]]
+  approach_zone: [[0.0, 0.15], [1.0, 0.15], [1.0, 0.95], [0.0, 0.95]]
+  train_axis: [[0.0, 0.60], [1.0, 0.60]]
+  calibration:
+    enabled: false
+    pixels_per_meter: null
+    homography: null
+  alerts:
+    min_conf: 0.35
+    consecutive_frames: 3
+    cooldown_s: 10.0
+    risk_high_when: [elephant_on_track, train_approaching]
+  classes:
+    elephant: elephant
+    train: train
+    person: person

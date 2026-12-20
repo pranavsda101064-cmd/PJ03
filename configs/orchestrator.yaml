@@ -14,19 +14,23 @@ roles:
       health_url: "http://127.0.0.1:8001/health"
   brain:
     - name: brain
-      command: ["-m", "brain.main"]
+      command: ["-m", "brain.main", "--no-audio"]
       health_url: "http://127.0.0.1:8002/health"
+  voice:
+    - name: voice
+      command: ["-m", "brain.voice_node"]
+      health_url: "http://127.0.0.1:8003/health"
   jetson:
     - name: perception
       command: ["-m", "perception.main"]
       health_url: "http://127.0.0.1:8001/health"
-  brain-node:
     - name: brain
-      command: ["-m", "brain.main"]
+      command: ["-m", "brain.main", "--no-audio"]
       health_url: "http://127.0.0.1:8002/health"
-    - name: airllm
-      command: ["-m", "brain.airllm_service"]
-      health_url: "http://127.0.0.1:8010/health"
+  brain-node:
+    - name: voice
+      command: ["-m", "brain.voice_node"]
+      health_url: "http://127.0.0.1:8003/health"
     - name: dashboard
       command: ["-m", "dashboard.server"]
       health_url: "http://127.0.0.1:8501/health"
@@ -35,21 +39,24 @@ roles:
       command: ["-m", "perception.main"]
       health_url: "http://127.0.0.1:8001/health"
     - name: brain
-      command: ["-m", "brain.main"]
+      command: ["-m", "brain.main", "--no-audio"]
       health_url: "http://127.0.0.1:8002/health"
-    - name: airllm
-      command: ["-m", "brain.airllm_service"]
-      health_url: "http://127.0.0.1:8010/health"
+    - name: voice
+      command: ["-m", "brain.voice_node"]
+      health_url: "http://127.0.0.1:8003/health"
+    - name: dashboard
+      command: ["-m", "dashboard.server"]
+      health_url: "http://127.0.0.1:8501/health"
   laptop:
     - name: perception
       command: ["-m", "perception.main"]
       health_url: "http://127.0.0.1:8001/health"
     - name: brain
-      command: ["-m", "brain.main"]
+      command: ["-m", "brain.main", "--no-audio"]
       health_url: "http://127.0.0.1:8002/health"
-    - name: airllm
-      command: ["-m", "brain.airllm_service"]
-      health_url: "http://127.0.0.1:8010/health"
+    - name: voice
+      command: ["-m", "brain.voice_node"]
+      health_url: "http://127.0.0.1:8003/health"
     - name: dashboard
       command: ["-m", "dashboard.server"]
       health_url: "http://127.0.0.1:8501/health"

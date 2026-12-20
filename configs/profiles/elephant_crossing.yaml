@@ -1,0 +1,60 @@
+﻿perception:
+  camera:
+    type: file
+    file: data/test_media/elephant_crossing/elephants_crossing_road_kruger.webm
+    index: -1
+    probe_max: 2
+    backend: auto
+    target_fps: 10
+  detector:
+    mode: custom
+    weights: models/elephant_crossing_best.pt
+    imgsz: 512
+    conf: 0.35
+    classes: [elephant, train, person, cow, buffalo, rhino, zebra]
+    device: "0"
+  tracker:
+    type: botsort
+    match_iou: 0.3
+    max_age: 45
+  face:
+    enabled: false
+  pose:
+    backend: yolo
+    max_hz: 0
+    yolo_device: "0"
+  classifier:
+    enabled: false
+  behaviour:
+    enabled: true
+    window_s: 2.0
+    stationary_speed: 0.01
+    running_speed: 0.10
+    group_distance: 0.18
+    interaction_distance: 0.12
+    min_track_frames: 3
+  railway:
+    enabled: true
+    config_path: configs/railway.yaml
+  depth:
+    enabled: true
+    backend: heuristic
+    every_n_frames: 3
+  events:
+    debounce_frames: 3
+    save_clips: true
+    important_events: [elephant_enter_danger_zone, elephant_on_track, elephant_crossing, train_approaching, collision_risk_high, person_enter]
+brain:
+  llm:
+    backend: ollama
+    text_model: "qwen2.5:3b"
+    task_model: "qwen2.5:3b"
+    vision_model: "qwen3-vl:2b-instruct"
+    deep_vision_model: "qwen3-vl:2b-instruct"
+    keep_alive: 0
+    vision_keep_alive: 0
+    task_keep_alive: 0
+    num_ctx: 4096
+  vision:
+    max_side: 384
+    cache_s: 5.0

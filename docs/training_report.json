@@ -1,0 +1,21 @@
+{
+  "finished_at": "2026-12-19 09:48:58",
+  "detector_weights": "models/elephant_crossing_best.pt",
+  "detector_onnx": "models/elephant_crossing_best.onnx",
+  "detector_test": {
+    "map50": 0.9463,
+    "map50_95": 0.7967,
+    "precision": 0.9286,
+    "recall": 0.8906
+  },
+  "detector_val": {
+    "map50": 0.637,
+    "map50_95": 0.5269,
+    "precision": 0.5759,
+    "recall": 0.6362
+  },
+  "asian_classifier": {
+    "top1": 0.9309,
+    "weights": "models/elephant_asian_cls.pt"
+  }
+}

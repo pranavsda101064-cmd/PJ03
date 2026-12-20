@@ -25,6 +25,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="PJ03 brain node")
     parser.add_argument("--host", default=None)
     parser.add_argument("--port", type=int, default=None)
+    parser.add_argument("--no-audio", action="store_true", help="skip laptop mic and speaker services")
     parser.add_argument("--log-level", default="info")
     args = parser.parse_args(argv)
 
@@ -40,8 +41,8 @@ def main(argv: list[str] | None = None) -> int:
     vision = VisionQA(brain, network, manager=manager)
     temporal = TemporalVisionQA(brain, network, manager=manager, client=vision.client)
     memory = FaissMemoryStore(memory_cfg)
-    hearing = Hearing(brain.stt, brain.audio)
-    speaker = Speaker(brain.tts, hearing=hearing)
+    hearing = None if args.no_audio else Hearing(brain.stt, brain.audio)
+    speaker = None if args.no_audio else Speaker(brain.tts, hearing=hearing)
     gate = AdminGate(brain.admin, perception)
     actions = ActionBus()
     agent = Agent(
@@ -70,7 +71,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         uvicorn.run(app, host=host, port=port, log_level=args.log_level)
     finally:
-        speaker.close()
+        if speaker is not None:
+            speaker.close()
         manager.close()
         memory.close()
     return 0

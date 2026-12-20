@@ -19,10 +19,12 @@ data/db/
 data/uploads/
 data/jobs/
 data/datasets/
+data/test_media/
 data/training/
 runs/
 models/
 *.engine
 *.pt
+*.onnx
 *.mp4
 *.wav

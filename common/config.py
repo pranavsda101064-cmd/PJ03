@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from common.runtime import selected_profile
 
@@ -27,8 +27,11 @@ class NetworkConfig(BaseModel):
 
     perception: Endpoint
     brain: Endpoint
+    voice: Endpoint = Field(default_factory=lambda: Endpoint(host="0.0.0.0", port=8003))
     dashboard: Endpoint = Field(default_factory=lambda: Endpoint(host="127.0.0.1", port=8501))
     jetson_url: str
+    brain_url: str | None = None
+    voice_url: str | None = None
     auth_token: str
     jetson_candidates: list[str] = Field(
         default_factory=lambda: [
@@ -36,6 +39,17 @@ class NetworkConfig(BaseModel):
             "http://pj03-jetson.local:8001",
         ]
     )
+
+    @model_validator(mode="after")
+    def _fill_service_urls(self) -> "NetworkConfig":
+        """Derive missing service URLs from their bind endpoints."""
+        if not self.brain_url:
+            host = self.brain.host if self.brain.host not in {"0.0.0.0", ""} else "127.0.0.1"
+            self.brain_url = f"http://{host}:{self.brain.port}"
+        if not self.voice_url:
+            host = self.voice.host if self.voice.host not in {"0.0.0.0", ""} else "127.0.0.1"
+            self.voice_url = f"http://{host}:{self.voice.port}"
+        return self
 
 
 class CameraConfig(BaseModel):
@@ -79,6 +93,7 @@ class TrackerConfig(BaseModel):
 class FaceConfig(BaseModel):
     """Admin face match settings."""
 
+    enabled: bool = True
     yunet_model: str
     sface_model: str
     check_every_n_frames: int = 5
@@ -89,6 +104,7 @@ class FaceConfig(BaseModel):
 class PoseConfig(BaseModel):
     """Pose backend, throttling, and classification thresholds."""
 
+    enabled: bool = True
     backend: str = "mediapipe"
     max_hz: float = 5.0
     model_path: str = "models/pose_landmarker_lite.task"
@@ -168,6 +184,24 @@ class ClassifierConfig(BaseModel):
     )
 
 
+class DepthConfig(BaseModel):
+    """Depth estimation settings."""
+
+    enabled: bool = False
+    backend: Literal["heuristic", "depth_anything_v2"] = "heuristic"
+    every_n_frames: int = 3
+    model_path: str | None = None
+    device: str = "cpu"
+
+
+class RailwayConfigRef(BaseModel):
+    """Railway safety layer settings."""
+
+    enabled: bool = False
+    config_path: str = "configs/railway.yaml"
+    name: str = "Elephant Crossing"
+
+
 class PerceptionConfig(BaseModel):
     """Full perception node configuration."""
 
@@ -181,6 +215,8 @@ class PerceptionConfig(BaseModel):
     behaviour: BehaviourConfig = Field(default_factory=BehaviourConfig)
     jobs: JobsConfig = Field(default_factory=JobsConfig)
     classifier: ClassifierConfig = Field(default_factory=ClassifierConfig)
+    depth: DepthConfig = Field(default_factory=DepthConfig)
+    railway: RailwayConfigRef = Field(default_factory=RailwayConfigRef)
 
 
 class LLMConfig(BaseModel):
@@ -188,6 +224,7 @@ class LLMConfig(BaseModel):
 
     backend: str = "ollama"
     host: str
+    llama_cpp_host: str = "http://127.0.0.1:8080"
     text_model: str
     task_model: str = "qwen3:4b-instruct-2507-q4_K_M"
     vision_model: str
@@ -491,12 +528,15 @@ def _load_section(
         if isinstance(overlay, dict):
             data = deep_merge(data, overlay)
     if section == "network":
-        override = os.environ.get("PJ03_JETSON_URL")
-        if override:
-            data["jetson_url"] = override
-        token = os.environ.get("PJ03_AUTH_TOKEN")
-        if token:
-            data["auth_token"] = token
+        for key, env_name in (
+            ("jetson_url", "PJ03_JETSON_URL"),
+            ("brain_url", "PJ03_BRAIN_URL"),
+            ("voice_url", "PJ03_VOICE_URL"),
+            ("auth_token", "PJ03_AUTH_TOKEN"),
+        ):
+            override = os.environ.get(env_name)
+            if override:
+                data[key] = override
     return data
 
 

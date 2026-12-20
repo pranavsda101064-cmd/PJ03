@@ -116,6 +116,132 @@ class OllamaBackend(LLMBackend):
         self._client.close()
 
 
+class LlamaCppBackend(LLMBackend):
+    """OpenAI-compatible llama.cpp server backend with optional token streaming."""
+
+    def __init__(self, cfg: LLMConfig, client: httpx.Client | None = None) -> None:
+        self.cfg = cfg
+        self._client = client if client is not None else httpx.Client(base_url=cfg.llama_cpp_host, timeout=cfg.timeout_s)
+
+    @staticmethod
+    def _tool_calls(message: dict[str, Any]) -> list[ToolCall]:
+        calls: list[ToolCall] = []
+        for call in message.get("tool_calls") or []:
+            function = call.get("function", {}) if isinstance(call, dict) else {}
+            arguments = function.get("arguments", {})
+            if isinstance(arguments, str):
+                try:
+                    arguments = json.loads(arguments)
+                except json.JSONDecodeError:
+                    arguments = {"raw": arguments}
+            calls.append(ToolCall(name=str(function.get("name", "")), arguments=arguments or {}))
+        return calls
+
+    def _payload(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None,
+        model: str | None,
+        options: dict[str, Any] | None,
+        stream: bool,
+    ) -> dict[str, Any]:
+        merged = dict(options or {})
+        payload: dict[str, Any] = {
+            "model": model or self.cfg.text_model,
+            "messages": messages,
+            "stream": stream,
+            "max_tokens": int(merged.get("num_predict", self.cfg.max_tokens)),
+            "temperature": float(merged.get("temperature", self.cfg.temperature)),
+        }
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
+        return payload
+
+    def chat(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        model: str | None = None,
+        options: dict[str, Any] | None = None,
+        keep_alive: int | None = None,
+    ) -> LLMReply:
+        """Run one chat completion through the llama.cpp OpenAI API."""
+        target = model or self.cfg.text_model
+        payload = self._payload(messages, tools, target, options, stream=False)
+        response = self._client.post("/v1/chat/completions", json=payload)
+        if response.status_code >= 400:
+            LOGGER.error("llama.cpp chat failed status=%s body=%s", response.status_code, response.text[:500])
+        response.raise_for_status()
+        data = response.json()
+        message = (data.get("choices") or [{}])[0].get("message", {})
+        return LLMReply(
+            text=str(message.get("content", "") or ""),
+            tool_calls=self._tool_calls(message),
+            model=target,
+        )
+
+    def stream_chat(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        model: str | None = None,
+        options: dict[str, Any] | None = None,
+    ):
+        """Yield text deltas from a streaming chat completion."""
+        target = model or self.cfg.text_model
+        payload = self._payload(messages, tools, target, options, stream=True)
+        with self._client.stream("POST", "/v1/chat/completions", json=payload) as response:
+            response.raise_for_status()
+            for line in response.iter_lines():
+                if not line or not line.startswith("data: "):
+                    continue
+                chunk = line[6:].strip()
+                if chunk == "[DONE]":
+                    break
+                try:
+                    data = json.loads(chunk)
+                except json.JSONDecodeError:
+                    continue
+                delta = (data.get("choices") or [{}])[0].get("delta", {})
+                text = delta.get("content")
+                if text:
+                    yield str(text)
+
+    def unload(self, model: str) -> None:
+        """llama.cpp keeps the model loaded in its own process."""
+        return None
+
+    def loaded(self) -> list[str]:
+        """Return model ids advertised by the llama.cpp server."""
+        try:
+            response = self._client.get("/v1/models")
+            response.raise_for_status()
+            return [item.get("id", "") for item in response.json().get("data", [])]
+        except Exception:
+            return []
+
+    def available(self) -> bool:
+        """Whether the llama.cpp server answers."""
+        for path in ("/health", "/v1/models"):
+            try:
+                if self._client.get(path, timeout=1.0).status_code == 200:
+                    return True
+            except Exception:
+                continue
+        return False
+
+    def close(self) -> None:
+        self._client.close()
+
+
+def build_backend(cfg: LLMConfig) -> LLMBackend:
+    """Create the configured LLM backend without hardwiring Ollama."""
+    if cfg.backend in {"llama.cpp", "llamacpp", "llama_cpp"}:
+        return LlamaCppBackend(cfg)
+    return OllamaBackend(cfg)
+
+
 class ModelManager:
     """Keeps one GPU model resident and runs task models on CPU when configured.
 
@@ -126,7 +252,7 @@ class ModelManager:
 
     def __init__(self, cfg: LLMConfig, backend: LLMBackend | None = None) -> None:
         self.cfg = cfg
-        self.backend = backend if backend is not None else OllamaBackend(cfg)
+        self.backend = backend if backend is not None else build_backend(cfg)
         self._lock = threading.Lock()
         self._current_gpu: str | None = None
         self._current_cpu: str | None = None
@@ -194,6 +320,26 @@ class ModelManager:
             options["num_gpu"] = num_gpu
         return options
 
+    def _unload_model(self, model: str, timeout_s: float = 3.0) -> None:
+        """Unload a model and wait briefly for the backend to release it."""
+        try:
+            self.backend.unload(model)
+        except Exception:
+            LOGGER.warning("model unload failed model=%s", model, exc_info=True)
+            return
+        loaded = getattr(self.backend, "loaded", None)
+        if not callable(loaded):
+            return
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            try:
+                names = loaded()
+            except Exception:
+                return
+            if not any(name == model or name.split(":")[0] == model.split(":")[0] for name in names):
+                return
+            time.sleep(0.1)
+
     def acquire(self, kind: ModelKind) -> str:
         """Make the requested model resident without disturbing CPU task work."""
         target = self.model_for(kind)
@@ -206,10 +352,10 @@ class ModelManager:
                 unloaded = None
                 if self._current_cpu is not None and self._current_cpu != target:
                     unloaded = self._current_cpu
-                    self.backend.unload(self._current_cpu)
+                    self._unload_model(self._current_cpu)
                 if not self.cfg.task_coexist_with_vision and self._current_gpu is not None:
                     unloaded = self._current_gpu
-                    self.backend.unload(self._current_gpu)
+                    self._unload_model(self._current_gpu)
                     self._current_gpu = None
                 self._current_cpu = target
                 load_seconds = time.perf_counter() - started
@@ -240,11 +386,11 @@ class ModelManager:
             unloaded = None
             if not self.cfg.task_coexist_with_vision and self._current_cpu is not None:
                 unloaded = self._current_cpu
-                self.backend.unload(self._current_cpu)
+                self._unload_model(self._current_cpu)
                 self._current_cpu = None
             if self._current_gpu is not None and self._current_gpu != target:
                 unloaded = self._current_gpu
-                self.backend.unload(self._current_gpu)
+                self._unload_model(self._current_gpu)
             unload_seconds = time.perf_counter() - started
             after = vram_snapshot()
             self._current_gpu = target
@@ -322,7 +468,7 @@ class ModelManager:
                 self.cfg.deep_vision_model,
                 self.cfg.task_model,
             }:
-                self.backend.unload(model)
+                self._unload_model(model)
             self._current_gpu = None
             self._current_cpu = None
 

@@ -11,8 +11,10 @@ import httpx
 import pytest
 
 from brain.llm import (
+    LlamaCppBackend,
     ModelManager,
     OllamaBackend,
+    build_backend,
     build_messages,
     create_model_manager,
     load_system_prompt,
@@ -206,6 +208,50 @@ def test_ollama_unload_payload():
     backend = OllamaBackend(load_brain().llm, client=client)
     backend.unload("qwen2.5:3b")
     assert seen[0] == {"model": "qwen2.5:3b", "messages": [], "keep_alive": 0}
+
+
+def test_llama_cpp_backend_parses_openai_reply_and_tools():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": "looking",
+                            "tool_calls": [
+                                {"function": {"name": "get_scene_state", "arguments": "{}"}},
+                            ],
+                        }
+                    }
+                ]
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://test")
+    cfg = load_brain().llm
+    backend = LlamaCppBackend(cfg, client=client)
+    reply = backend.chat(
+        [{"role": "user", "content": "who is here"}],
+        tools=[{"type": "function"}],
+        model=cfg.vision_model,
+        options={"num_predict": 32},
+    )
+    assert reply.text == "looking"
+    assert reply.model == cfg.vision_model
+    assert reply.tool_calls[0].name == "get_scene_state"
+    assert seen[0]["stream"] is False
+    assert seen[0]["max_tokens"] == 32
+    assert seen[0]["tool_choice"] == "auto"
+
+
+def test_build_backend_selects_llama_cpp():
+    cfg = load_brain().llm
+    cfg.backend = "llama_cpp"
+    assert isinstance(build_backend(cfg), LlamaCppBackend)
 
 
 def test_vram_snapshot_shape():

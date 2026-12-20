@@ -871,3 +871,55 @@ Known issues:
 - Live end-to-end run with Jetson perception: scene state, vision Q&A, memory add/search, recent events, admin gate refusal, and TTS all worked. Fixed a brain health-check deadlock where a first-time BGE model load held the memory lock; embeddings now happen outside the store lock. Added deterministic scene intent cues for "who is in view". Commit e396102.
 - Dashboard uploads now work in distributed mode. The previous failure was a local Windows path being sent to the Jetson. Prepared media is now forwarded to the Jetson `/upload` endpoint, saved under `data/uploads`, and switched as the camera source. Added local and remote upload tests.
 - AirLLM deep mode no longer crashes on incomplete weights. The shard validator now reads `data_offsets`, and analyze refuses incomplete files before unloading Ollama. `model-00001-of-00004.safetensors` is still short: 1.30 GB present, 4.90 GB required. Dashboard deep requests now return a clean AirLLM 503 and fall back to Ollama `qwen3-vl:8b-instruct`; a live check returned an answer in 117.9 s with backend `ollama-deep`.
+
+## Jetson 4B fast split (code transform, laptop-side)
+
+What changed:
+- Set Qwen3-VL 4B as the primary vision model in configs/brain.yaml and added llama_cpp_host plus a llama_cpp backend option in rain/llm.py.
+- Added fast profiles: configs/profiles/jetson-fast.yaml (4B VLM, GPU-enabled perception settings) and configs/profiles/laptop-fast.yaml (voice/dashboard side, remote brain URL, 2B local fallback).
+- Extended configs/network.yaml and common/config.py with oice endpoint and rain_url/oice_url env overrides (PJ03_BRAIN_URL, PJ03_VOICE_URL).
+- Extended perception/export_trt.py to export all configured YOLO models (detector, pose, classifier, world, YOLOE) with --all/--list and skip reporting; added scripts/export_trt_all.sh.
+- Split voice from brain: rain/main.py supports --no-audio for Jetson, new rain/voice_node.py handles laptop mic/STT/TTS and forwards chat to the remote brain.
+- Dashboard now targets remote brain/voice URLs and proxies voice to the voice node; AirLLM was removed from active health/proxy paths.
+- Orchestrator roles now include oice, jetson (perception + brain no-audio), and rain-node (voice + dashboard); ll/laptop no longer start AirLLM.
+- Updated launch scripts: scripts/run_jetson.sh defaults to jetson-fast + jetson role, scripts/run_laptop.ps1 accepts role/profile and defaults to laptop-fast.
+
+Tests run:
+- .venv\Scripts\python.exe -m pytest tests\test_configs.py tests\test_export_trt.py tests\test_llm.py tests\test_orchestrator.py tests\test_voice_node.py -q -k "not ten_turns" -> 36 passed.
+- .venv\Scripts\python.exe -m pytest tests\test_dashboard.py tests\test_server.py tests\test_brain_api.py tests\test_voice_api.py tests\test_runtime.py -q -> 47 passed.
+- .venv\Scripts\python.exe -m pytest tests\test_api.py tests\test_behaviour.py -q -> 24 passed.
+- .venv\Scripts\python.exe -m pytest tests\test_agent.py -q -k "not twenty_prompt_routing" -> 35 passed.
+- .venv\Scripts\python.exe -m pytest tests\test_airllm_service.py -q and 	ests/test_benchmark.py -q -> 5 passed, 11 passed.
+- .venv\Scripts\python.exe -m compileall -q common perception brain dashboard orchestrator tests -> passed.
+
+Not verified yet (needs Jetson/user action):
+- Qwen3-VL 4B VRAM coexistence with perception on the 8 GB Orin Nano; probe 4B then 2B fallback before committing.
+- Ollama GPU offload for Qwen3-VL on Jetson; llama.cpp CUDA path is wired in config/code but not deployed.
+- TensorRT exports on Jetson (TensorRT 10.16.2.10 / Ultralytics 8.4.227).
+- End-to-end distributed run over LAN with real Jetson IP/token and laptop mic.
+- Full pytest suite was not cleanly completed in this session due local memory pressure during large torch/ultralytics runs; targeted suites above passed.
+
+
+## EC0-EC8 Elephant Crossing (2026-12-18, feature/elephant-crossing)
+
+What was built:
+- Created branch `feature/elephant-crossing` and local branch `feature/jetson-only` for Jetson-only follow-up work. Dirty PJ03 worktree already existed before this task; EC changes were added on top.
+- EC0: Added `configs/railway.yaml`, `configs/profiles/elephant_crossing.yaml`, `common/railway_config.py`, railway/depth config in `common/config.py`, runtime env overrides for detector/camera, dashboard rebrand to Elephant Crossing, orchestrator `--profile`.
+- EC1: Downloaded public COCO 2017 annotations and selected elephant/train/person/cow images (train 3799 selected/3792 downloaded, val 1107/1094). Built merged YOLO dataset at `data/datasets/elephant_crossing` (images train 3963, val 1159, test 216) and merged Ultralytics African Wildlife (1463 images) mapped into elephant/buffalo/rhino/zebra classes. Final class ids: 0 elephant, 1 train, 2 person, 3 cow, 4 buffalo, 5 rhino, 6 zebra.
+- EC2: Trained `yolo11s.pt` on the merged dataset (`configs/training_elephant.yaml`, imgsz 512, batch 4, RTX 3050 Ti). Training completed 25/60 epochs before a Windows shared-memory allocator crash during training; best checkpoint preserved. Validation (best.pt, imgsz 512): mAP50 0.794, mAP50-95 0.581, precision 0.784, recall 0.719. Per-class AP50: elephant 0.765, train 0.778, person 0.759, cow 0.873 (also buffalo/rhino/zebra in names). Weights copied to `models/elephant_crossing_best.pt`. Metrics saved in `docs/elephant_detector_metrics.json`.
+- EC3-EC6: Added fast/runtime-safe railway pipeline pieces: `perception/depth.py` (relative depth + approach rate heuristic), `perception/identity.py` (stable elephant IDs + duplicate suppression), `perception/rail.py` (track/danger zones, on-track/crossing/cleared, train incoming heuristic, deterministic collision risk), schema fields for depth/risk/elephant_id and state risk/train fields, tracker botsort option, pipeline wiring, events.emit_external extended with track context.
+- EC7: Dashboard shows Elephant Crossing branding, risk banner, train state, depth/risk/elephant ID columns.
+- EC8: Added `tests/test_railway.py`; smoke-validated pipeline on an elephant-crossing validation image.
+
+Test output:
+- `python -m pytest tests/test_configs.py tests/test_schemas.py -q` -> 21 passed.
+- `.\.venv\Scripts\python.exe -m pytest tests/test_railway.py tests/test_tracker.py tests/test_schemas.py -q` -> 24 passed.
+- Smoke (`_tmp_smoke.py`, CPU, profile elephant_crossing, model models/elephant_crossing_best.pt, image data/datasets/elephant_crossing/images/val/aw_1 (10).jpg): 1 track detected (buffalo conf 0.772), depth_rel 0.7537, risk none, train unknown, events [].
+
+Known issues / honest limits:
+- 90-99% accuracy NOT proven. Measured detector mAP50 is 0.794 on this mixed 7-class val set; elephant AP50 0.765. More railway-specific elephant/train footage and longer training are needed for field reliability.
+- Training was interrupted at epoch 25/60 by Windows/PyTorch shared-memory allocation error; best.pt used. Rerun on Jetson/Linux or with tuned dataloader/workers for full 60+ epochs.
+- Depth/speed are relative heuristics (bbox area/approach rate), not metric distance/speed. Calibration is required for m/s and ETA.
+- Train incoming/static is heuristic (bbox growth + approach-rate trend), confidence-limited; not a safety-certified signal.
+- Runtime was not started end-to-end in this pass; full orchestrator/dashboard runtime smoke should be run before deployment.
+- Jetson TensorRT/tegrastats validation remains pending on real Jetson hardware (feature/jetson-only).

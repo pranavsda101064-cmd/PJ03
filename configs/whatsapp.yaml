@@ -1,0 +1,25 @@
+whatsapp:
+  enabled: false               # Set true after entering your WhatsApp API credentials
+  provider: dry_run            # dry_run | meta_cloud | twilio | callmebot | webhook
+  recipients: []               # Example: ["+919876543210"]
+  cooldown_s: 15.0
+  notify_events:
+    - elephant_on_track
+    - elephant_enter_danger_zone
+    - elephant_crossing
+    - collision_risk_high
+    - train_approaching
+  meta_cloud:
+    phone_number_id: ""
+    access_token: ""
+    api_version: "v20.0"
+  twilio:
+    account_sid: ""
+    auth_token: ""
+    from_number: "whatsapp:+14155238886"
+  callmebot:
+    api_key: ""
+  webhook:
+    url: ""
+    auth_header: ""
+  log_path: data/db/whatsapp_alerts.jsonl

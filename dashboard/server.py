@@ -1,4 +1,4 @@
-"""Local HTML dashboard server for PJ03."""
+"""Local HTML dashboard server for Elephant Crossing."""
 
 from __future__ import annotations
 
@@ -19,7 +19,8 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from common.config import load_airllm, load_network
+from common.config import load_network
+from common.whatsapp import WhatsAppNotifier, format_alert_message
 from dashboard.media import IMAGE_SUFFIXES, image_to_video, save_upload
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,15 +29,14 @@ VIDEO_SUFFIXES = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
 MAX_UPLOAD_BYTES = 512 * 1024 * 1024
 
 network = load_network()
-airllm_cfg = load_airllm()
 HEADERS = {"Authorization": f"Bearer {network.auth_token}"}
 PERCEPTION = network.jetson_url.rstrip("/")
-BRAIN_HOST = "127.0.0.1" if network.brain.host in {"0.0.0.0", ""} else network.brain.host
-BRAIN = f"http://{BRAIN_HOST}:{network.brain.port}"
-AIRLLM = f"http://{airllm_cfg.host}:{airllm_cfg.port}"
+BRAIN = (network.brain_url or f"http://127.0.0.1:{network.brain.port}").rstrip("/")
+VOICE = (network.voice_url or f"http://127.0.0.1:{network.voice.port}").rstrip("/")
 
-app = FastAPI(title="PJ03 Dashboard")
+app = FastAPI(title="Elephant Crossing Dashboard")
 app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
+whatsapp_notifier = WhatsAppNotifier()
 
 
 class ChatBody(BaseModel):
@@ -175,22 +175,22 @@ def _health(url: str, timeout: float = 5.0) -> tuple[dict[str, Any], str | None]
 def api_health() -> JSONResponse:
     perception, perception_error = _health(PERCEPTION + "/health")
     brain, brain_error = _health(BRAIN + "/health")
-    airllm, airllm_error = _health(AIRLLM + "/health", timeout=2.0)
+    voice, voice_error = _health(VOICE + "/health", timeout=2.0)
     payload: dict[str, Any] = {
         "status": "ok"
         if perception.get("status") == "ok" and brain.get("status") == "ok"
         else "degraded",
         "perception": perception,
         "brain": brain,
-        "airllm": airllm,
+        "voice": voice,
         "checked_at": round(time.time(), 3),
     }
     if perception_error:
         payload["perception_error"] = perception_error
     if brain_error:
         payload["brain_error"] = brain_error
-    if airllm_error:
-        payload["airllm_error"] = airllm_error
+    if voice_error:
+        payload["voice_error"] = voice_error
     return JSONResponse(payload)
 
 
@@ -369,7 +369,7 @@ def report_latest(job_id: str | None = Query(default=None)) -> JSONResponse:
 
 @app.post("/api/voice")
 def voice(file: UploadFile = File(...)) -> JSONResponse:
-    """Forward a recorded voice clip to the brain node."""
+    """Forward a recorded voice clip to the laptop voice node."""
     data = file.file.read()
     if not data:
         raise HTTPException(status_code=400, detail="audio file is empty")
@@ -380,7 +380,7 @@ def voice(file: UploadFile = File(...)) -> JSONResponse:
             file.content_type or "application/octet-stream",
         )
     }
-    return _proxy_json("POST", BRAIN + "/voice", timeout=300.0, files=files)
+    return _proxy_json("POST", VOICE + "/voice", timeout=300.0, files=files)
 
 
 @app.get("/api/ui/pending")
@@ -480,50 +480,20 @@ def chat(body: ChatBody) -> JSONResponse:
 
 @app.post("/api/deep")
 def deep(body: DeepBody) -> JSONResponse:
-    """Run one deep 8B vision question, preferring AirLLM and falling back to Ollama."""
+    """Run one deep vision question through the brain's VLM path."""
     if not body.question.strip():
         raise HTTPException(status_code=400, detail="question is required")
-    airllm_error = None
     try:
-        with httpx.Client(timeout=15.0) as client:
-            snapshot = client.get(PERCEPTION + "/snapshot", headers=HEADERS)
-        if snapshot.status_code != 200:
-            return JSONResponse({"error": "no snapshot available"}, status_code=503)
-        payload = {
-            "question": body.question,
-            "image_base64": base64.b64encode(snapshot.content).decode("ascii"),
-        }
-        with httpx.Client(timeout=airllm_cfg.timeout_s) as client:
-            response = client.post(AIRLLM + "/analyze", json=payload)
-        if response.status_code == 200:
-            data = response.json()
-            if isinstance(data, dict):
-                data["backend"] = "airllm"
-            return JSONResponse(data, status_code=200)
-        airllm_error = response.text
-    except Exception as exc:
-        airllm_error = str(exc)
-    try:
-        with httpx.Client(timeout=360.0) as client:
+        with httpx.Client(timeout=300.0) as client:
             response = client.post(
                 BRAIN + "/deep",
                 headers=HEADERS,
                 json={"question": body.question},
             )
         data = response.json() if response.content else {}
-        if response.status_code == 200 and isinstance(data, dict):
-            data["backend"] = data.get("backend") or "ollama-deep"
-            data["airllm_error"] = airllm_error
-            return JSONResponse(data, status_code=200)
-        return JSONResponse(
-            {"error": data.get("detail") or "deep vision unavailable", "airllm_error": airllm_error},
-            status_code=503,
-        )
+        return JSONResponse(data, status_code=response.status_code)
     except Exception as exc:
-        return JSONResponse(
-            {"error": str(exc), "airllm_error": airllm_error},
-            status_code=502,
-        )
+        return JSONResponse({"error": str(exc)}, status_code=502)
 
 
 @app.post("/api/reset")
@@ -554,6 +524,42 @@ def benchmarks() -> JSONResponse:
     if not path.is_file():
         raise HTTPException(status_code=404, detail="no benchmarks yet")
     return JSONResponse(json.loads(path.read_text(encoding="utf-8")))
+
+
+@app.get("/api/whatsapp/config")
+def whatsapp_get_config() -> JSONResponse:
+    cfg = whatsapp_notifier.reload()
+    return JSONResponse(cfg.model_dump())
+
+
+@app.post("/api/whatsapp/config")
+def whatsapp_save_config(body: dict[str, Any]) -> JSONResponse:
+    cfg = whatsapp_notifier.update(body)
+    return JSONResponse(cfg.model_dump())
+
+
+@app.get("/api/whatsapp/history")
+def whatsapp_history(limit: int = 30) -> JSONResponse:
+    return JSONResponse({"alerts": whatsapp_notifier.history(limit=limit)})
+
+
+@app.post("/api/whatsapp/test")
+def whatsapp_test(body: dict[str, Any] | None = None) -> JSONResponse:
+    payload = body or {}
+    msg = payload.get("message") or format_alert_message(
+        "elephant_on_track",
+        {
+            "elephant_id": "ID 1",
+            "elephants": 1,
+            "elephants_on_track": 1,
+            "train_state": "incoming",
+            "train_speed_kmh": 65.0,
+            "risk_level": "high",
+        },
+        zone="track_zone",
+    )
+    record = whatsapp_notifier.send(msg, event_type="manual_test", detail={"source": "dashboard"}, force=True)
+    return JSONResponse(record)
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -73,6 +73,20 @@ nvidia-smi 2>&1 | head -n 20 || true
 section "video devices"
 find /dev -maxdepth 1 -name 'video*' -print 2>/dev/null || true
 
+section "llm"
+if command -v ollama >/dev/null 2>&1; then
+  ollama --version 2>&1 || true
+  ollama list 2>&1 || true
+  ollama ps 2>&1 || true
+else
+  echo "ollama: missing"
+fi
+if command -v llama-server >/dev/null 2>&1; then
+  printf 'llama-server: %s\n' "$(command -v llama-server)"
+else
+  echo "llama-server: missing"
+fi
+
 section "resources"
 df -h "$repo" 2>/dev/null || true
 free -h 2>/dev/null || true
@@ -80,5 +94,10 @@ free -h 2>/dev/null || true
 section "workspace"
 printf 'repo=%s\n' "$repo"
 ls -la "$repo" 2>/dev/null || true
-find "$repo/models" -maxdepth 1 -type f -printf '%f %s\n' 2>/dev/null || true
+find "$repo/models" -maxdepth 1 -type f -printf '%f %s\n' 2>/dev/null | sort || true
+for weight in yolo11n.pt yolo11n-pose.pt yolov8s-worldv2.pt yoloe-11s-seg.pt; do
+  if [ -f "$repo/$weight" ]; then
+    printf '%s %s\n' "$weight" "$(stat -c %s "$repo/$weight")"
+  fi
+done
 find "$repo/data/evidence" -maxdepth 1 -type f -printf '%f %s\n' 2>/dev/null || true

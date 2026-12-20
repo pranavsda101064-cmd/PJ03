@@ -11,6 +11,6 @@ fi
 
 # shellcheck disable=SC1091
 source .venv/bin/activate
-export PJ03_PROFILE=jetson
-role="${1:-auto}"
+export PJ03_PROFILE=jetson-fast
+role="${1:-jetson}"
 exec python -m orchestrator.run --role "$role"

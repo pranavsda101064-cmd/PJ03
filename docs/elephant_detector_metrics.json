@@ -1,0 +1,33 @@
+{
+  "map50": 0.7937468892155719,
+  "map5095": 0.5809652997847026,
+  "precision": 0.7844916737942859,
+  "recall": 0.7188880173752092,
+  "weights": "runs/detect/runs/detect/elephant_crossing/weights/best.pt",
+  "dataset": "data/datasets/elephant_crossing/data.yaml",
+  "epochs_completed": 25,
+  "epochs_target": 60,
+  "imgsz": 512,
+  "batch": 4,
+  "base": "yolo11s.pt",
+  "device": "RTX 3050 Ti Laptop GPU",
+  "per_class": {
+    "elephant": {
+      "ap50": 0.7648536924168455,
+      "ap5095": 0.5675020017166374
+    },
+    "train": {
+      "ap50": 0.7779406173363235,
+      "ap5095": 0.5900474236883291
+    },
+    "person": {
+      "ap50": 0.7593441764057606,
+      "ap5095": 0.5533855970315585
+    },
+    "cow": {
+      "ap50": 0.8728490707033577,
+      "ap5095": 0.6129261767022858
+    }
+  },
+  "notes": "Validation run on merged COCO+African Wildlife subset (7-class names). Training stopped after 25 epochs due OOM/shared-memory instability on 4GB laptop; best.pt kept. Elephant/train recall-focused next pass recommended on Jetson/larger batch."
+}

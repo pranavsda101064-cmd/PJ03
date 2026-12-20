@@ -32,6 +32,10 @@ class Track(BaseModel):
     group_id: int | None = None
     species: str | None = None
     species_conf: float | None = None
+    elephant_id: str | None = None
+    depth_rel: float | None = None
+    approach_rate: float | None = None
+    risk: str | None = None
 
 
 class FaceResult(BaseModel):
@@ -80,6 +84,9 @@ class State(BaseModel):
     admin_present: bool = False
     zones: dict[str, ZoneSummary] = Field(default_factory=dict)
     last_events: list[Event] = Field(default_factory=list)
+    risk_level: str = "none"
+    risk_detail: dict[str, Any] = Field(default_factory=dict)
+    train_state: str = "unknown"
 
 
 class TrackSummary(BaseModel):

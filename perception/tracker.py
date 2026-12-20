@@ -114,6 +114,7 @@ class UltralyticsByteTrack(Tracker):
         self._model = model
         self._class_ids: list[int] | None = None
         self._ages: dict[int, int] = defaultdict(int)
+        self.tracker_name = "bytetrack.yaml"
 
     def _ensure_model(self) -> Any:
         if self._model is None:
@@ -123,12 +124,14 @@ class UltralyticsByteTrack(Tracker):
             self._class_ids = class_ids(names, effective_classes(self.detector_cfg))
         return self._model
 
+        self.tracker_name = "bytetrack.yaml"
+
     def update(self, detections: list[Detection], frame: np.ndarray) -> list[Track]:
-        """Run ByteTrack on the frame and return active tracks."""
+        """Run ByteTrack/BotSort on the frame and return active tracks."""
         model = self._ensure_model()
         options: dict[str, Any] = {
             "persist": True,
-            "tracker": "bytetrack.yaml",
+            "tracker": getattr(self, "tracker_name", "bytetrack.yaml"),
             "imgsz": self.detector_cfg.imgsz,
             "conf": self.detector_cfg.conf,
             "classes": self._class_ids or None,
@@ -172,7 +175,10 @@ class UltralyticsByteTrack(Tracker):
 
 
 def create_tracker(cfg: TrackerConfig, detector_cfg: DetectorConfig | None = None) -> Tracker:
-    """Build the configured tracker. ByteTrack requires detector settings."""
-    if cfg.type == "bytetrack" and detector_cfg is not None:
-        return UltralyticsByteTrack(cfg, detector_cfg)
+    """Build the configured tracker. ByteTrack/BotSort requires detector settings."""
+    if cfg.type in {"bytetrack", "botsort"} and detector_cfg is not None:
+        tracker = UltralyticsByteTrack(cfg, detector_cfg)
+        if cfg.type == "botsort":
+            tracker.tracker_name = "botsort.yaml"
+        return tracker
     return SimpleTracker(cfg)

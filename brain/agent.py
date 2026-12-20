@@ -176,10 +176,12 @@ TOOL_DESCRIPTIONS = {
 }
 
 
-def tool_specs() -> list[dict[str, Any]]:
+def tool_specs(*, include_speak: bool = True) -> list[dict[str, Any]]:
     """Return Ollama tool specifications generated from the argument models."""
     specs = []
     for name, model in ARG_MODELS.items():
+        if not include_speak and name == "speak":
+            continue
         specs.append(
             {
                 "type": "function",
@@ -760,7 +762,7 @@ class Agent:
         for _ in range(self.max_calls + 3):
             iterations += 1
             remaining = self.max_calls - len(executed)
-            specs = tool_specs() if remaining > 0 else None
+            specs = tool_specs(include_speak=self.speaker is not None) if remaining > 0 else None
             reply = self.manager.chat("task", messages, tools=specs)
             calls = reply.tool_calls[:remaining] if reply.tool_calls else []
             force_memory = (

@@ -386,7 +386,10 @@ class EventEngine:
         detail: dict[str, Any] | None = None,
         frame: np.ndarray | None = None,
         ts: float | None = None,
+        track_id: int | None = None,
+        label: str | None = None,
+        zone: str | None = None,
     ) -> Event:
         """Inject an event from another subsystem, such as loud_sound."""
         now = ts if ts is not None else time.time()
-        return self._make_event(event_type, now, None, None, None, detail or {}, frame)
+        return self._make_event(event_type, now, track_id, label, zone, detail or {}, frame)

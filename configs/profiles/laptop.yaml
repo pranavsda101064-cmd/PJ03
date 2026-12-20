@@ -1,6 +1,10 @@
 network:
   perception:
     host: 127.0.0.1
+  brain:
+    host: 127.0.0.1
+  voice:
+    host: 127.0.0.1
 perception:
   camera:
     type: auto
@@ -13,3 +17,25 @@ perception:
     yolo_device: cpu
   classifier:
     device: cpu
+brain:
+  llm:
+    backend: ollama
+    text_model: "qwen2.5:3b"
+    task_model: "qwen2.5:3b"
+    vision_model: "qwen3-vl:2b-instruct"
+    deep_vision_model: "qwen3-vl:2b-instruct"
+    keep_alive: 60
+    vision_keep_alive: 60
+    task_keep_alive: 60
+    text_num_gpu: null
+    task_num_gpu: null
+    vision_num_gpu: null
+    deep_vision_num_gpu: null
+    num_ctx: 4096
+    vision_num_ctx: 4096
+    deep_vision_num_ctx: 4096
+  vision:
+    max_side: 320
+    cache_s: 5.0
+    temporal_max_frames: 2
+    temporal_panel_side: 192

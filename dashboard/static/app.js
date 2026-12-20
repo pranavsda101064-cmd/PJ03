@@ -85,7 +85,7 @@ async function refreshHealth() {
     const data = await api("/api/health");
     const perception = data.perception || {};
     const brain = data.brain || {};
-    const airllm = data.airllm || {};
+    const voice = data.voice || {};
     const camera = perception.camera || {};
     setChip("chip-perception", "Perception", perception.status || "down", perception.status === "ok" ? "ok" : "warn");
     setChip("chip-camera", "Camera", camera.fps != null ? camera.fps + " fps" : "-", camera.fps > 0 ? "ok" : "warn");
@@ -93,9 +93,9 @@ async function refreshHealth() {
     setChip("chip-ollama", "Ollama", brain.ollama ? "up" : "down", brain.ollama ? "ok" : "down");
     setChip(
       "chip-airllm",
-      "AirLLM",
-      airllm.weights_ready ? "ready" : airllm.status === "ok" ? "no weights" : "down",
-      airllm.weights_ready ? "ok" : airllm.status === "ok" ? "warn" : "down"
+      "Voice",
+      voice.status || "down",
+      voice.status === "ok" ? "ok" : voice.status === "degraded" ? "warn" : "down"
     );
     const stamp = data.checked_at ? new Date(data.checked_at * 1000).toLocaleTimeString() : "";
     if ($("health-updated")) $("health-updated").textContent = stamp ? "checked " + stamp : "checking";
@@ -111,17 +111,35 @@ async function refreshHealth() {
     setChip("chip-camera", "Camera", "down", "down");
     setChip("chip-brain", "Brain", "down", "down");
     setChip("chip-ollama", "Ollama", "down", "down");
-    setChip("chip-airllm", "AirLLM", "down", "down");
+    setChip("chip-airllm", "Voice", "down", "down");
     showBanner("Cannot reach the local services: " + error.message);
   }
 }
 
+function formatUniqueId(track) {
+  if (track.elephant_id) {
+    const raw = String(track.elephant_id).trim().toUpperCase();
+    if (raw.startsWith("E") && /^\d+$/.test(raw.slice(1))) {
+      return "ID " + Number(raw.slice(1));
+    }
+    return raw;
+  }
+  return "ID " + track.track_id;
+}
+
 function trackRow(track) {
   const focused = state.focusedTrack != null && String(track.track_id) === String(state.focusedTrack);
+  const id = formatUniqueId(track);
+  const speedOrDepth = track.label === "train" && Number(track.speed || 0) >= 2.5
+    ? Number(track.speed).toFixed(1) + " km/h"
+    : (track.depth_rel != null ? Number(track.depth_rel).toFixed(2) : "-");
+  const risk = track.risk || "-";
+  const detail = track.species || track.behaviour || "-";
   return '<tr class="track-row' + (focused ? " focused" : "") + '" data-track-id="' +
-    escapeHtml(track.track_id) + '"><td>' + escapeHtml(track.track_id) + "</td><td>" +
-    escapeHtml(track.label) + "</td><td>" + escapeHtml(track.species || "-") +
+    escapeHtml(track.track_id) + '"><td><b>' + escapeHtml(id) + "</b></td><td>" +
+    escapeHtml(track.label) + "</td><td>" + escapeHtml(detail) +
     "</td><td>" + escapeHtml(Number(track.conf || 0).toFixed(2)) +
+    "</td><td>" + escapeHtml(speedOrDepth) + "</td><td>" + escapeHtml(risk) +
     "</td><td>" + escapeHtml(track.zone || "-") + "</td></tr>";
 }
 
@@ -142,7 +160,7 @@ function focusTrack(trackId) {
 function renderLiveTracks(tracks) {
   $("tracks").innerHTML = tracks.length
     ? tracks.map(trackRow).join("")
-    : '<tr><td colspan="5" class="muted">No tracks</td></tr>';
+    : '<tr><td colspan="7" class="muted">No tracks</td></tr>';
   if (!state.hasReport) renderDetection(tracks, true);
 }
 
@@ -172,7 +190,31 @@ async function refreshState() {
     $("m-fps").textContent = payload.fps ?? "-";
     $("m-latency").textContent = payload.latency_ms ?? "-";
     $("m-tracks").textContent = (payload.tracks || []).length;
+    const risk = payload.risk_level || "none";
+    const train = payload.train_state || "unknown";
+    const detail = payload.risk_detail || {};
+    const tracksList = payload.tracks || [];
+    const elephantCount = detail.elephants != null ? detail.elephants : tracksList.filter((t) => t.label === "elephant").length;
+    const onTrackCount = detail.elephants_on_track != null ? detail.elephants_on_track : tracksList.filter((t) => t.label === "elephant" && t.risk === "high").length;
+    const trainSpeed = detail.train_speed_kmh != null ? Number(detail.train_speed_kmh).toFixed(1) + " km/h" : "0 km/h";
+    if ($("m-elephants")) $("m-elephants").textContent = elephantCount;
+    if ($("m-on-track")) $("m-on-track").textContent = onTrackCount;
+    if ($("m-train-speed")) $("m-train-speed").textContent = trainSpeed;
+    const mRisk = $("m-risk"); if (mRisk) mRisk.textContent = risk.toUpperCase();
+    const mTrain = $("m-train"); if (mTrain) mTrain.textContent = train;
     $("m-admin").textContent = payload.admin_present ? "yes" : "no";
+    const banner = $("risk-banner");
+    if (banner) {
+      if (risk === "high" || risk === "medium") {
+        banner.classList.remove("hidden");
+        banner.textContent = `CORRIDOR RISK: ${risk.toUpperCase()} | Elephants: ${elephantCount} | On Track: ${onTrackCount} | Train: ${train} (${trainSpeed})`;
+        banner.style.background = risk === "high" ? "#dc2626" : "#d97706";
+        banner.style.color = "#ffffff";
+      } else {
+        banner.classList.add("hidden");
+        banner.textContent = "";
+      }
+    }
     renderLiveTracks(payload.tracks || []);
     const zones = payload.zones || {};
     const zoneEntries = Object.entries(zones);
@@ -755,16 +797,102 @@ jobVideo.addEventListener("error", () => {
   if (jobVideo.getAttribute("src")) $("job-video-empty").classList.remove("hidden");
 });
 
+async function loadWhatsAppConfig() {
+  if (!$("wa-provider")) return;
+  try {
+    const cfg = await api("/api/whatsapp/config");
+    $("wa-provider").value = cfg.provider || "dry_run";
+    $("wa-cooldown").value = cfg.cooldown_s ?? 15;
+    $("wa-recipients").value = (cfg.recipients || []).join(", ");
+    $("wa-enabled").checked = Boolean(cfg.enabled);
+    const badge = $("wa-status-badge");
+    if (badge) {
+      badge.textContent = cfg.enabled && cfg.provider !== "dry_run" ? "LIVE: " + cfg.provider.toUpperCase() : "DRY RUN";
+    }
+  } catch (error) {
+    // best effort
+  }
+}
+
+async function loadWhatsAppHistory() {
+  if (!$("wa-history")) return;
+  try {
+    const data = await api("/api/whatsapp/history?limit=20");
+    const items = data.alerts || [];
+    if (!items.length) {
+      $("wa-history").innerHTML = '<p class="muted">No WhatsApp alerts logged yet.</p>';
+      return;
+    }
+    $("wa-history").innerHTML = items.map((item) => {
+      const stamp = item.ts ? new Date(item.ts * 1000).toLocaleString() : "";
+      return '<div class="wa-item"><div><strong>' + escapeHtml(item.event_type || "alert") +
+        " [" + escapeHtml(item.status || "logged") + "]</strong>" +
+        '<div class="muted">' + escapeHtml(stamp) + " | " + escapeHtml((item.recipients || []).join(", ") || "dry-run") + "</div>" +
+        "<pre>" + escapeHtml(item.message || "") + "</pre>" +
+        (item.error ? '<div class="status error">' + escapeHtml(item.error) + "</div>" : "") +
+        "</div></div>";
+    }).join("");
+  } catch (error) {
+    // best effort
+  }
+}
+
+if ($("wa-form")) {
+  $("wa-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const provider = $("wa-provider").value;
+    const recipients = $("wa-recipients").value.split(",").map((s) => s.trim()).filter(Boolean);
+    const enabled = $("wa-enabled").checked;
+    const cooldown_s = Number($("wa-cooldown").value || 15);
+    const k1 = $("wa-key-1").value.trim();
+    const k2 = $("wa-key-2").value.trim();
+    const k3 = $("wa-key-3").value.trim();
+    const payload = { provider, recipients, enabled, cooldown_s };
+    if (provider === "meta_cloud") payload.meta_cloud = { phone_number_id: k1, access_token: k2 };
+    if (provider === "twilio") payload.twilio = { account_sid: k1, auth_token: k2, ...(k3 ? { from_number: k3 } : {}) };
+    if (provider === "callmebot") payload.callmebot = { api_key: k2 || k1 };
+    if (provider === "webhook") payload.webhook = { url: k3 || k1, auth_header: k2 };
+    setStatus("wa-form-status", "Saving WhatsApp settings...");
+    try {
+      await api("/api/whatsapp/config", { method: "POST", body: JSON.stringify(payload) });
+      setStatus("wa-form-status", "WhatsApp configuration saved.");
+      loadWhatsAppConfig();
+    } catch (error) {
+      setStatus("wa-form-status", "Save failed: " + error.message, true);
+    }
+  });
+}
+
+if ($("wa-test")) {
+  $("wa-test").addEventListener("click", async () => {
+    setStatus("wa-form-status", "Dispatching test alert...");
+    try {
+      const res = await api("/api/whatsapp/test", { method: "POST", body: JSON.stringify({}) });
+      setStatus("wa-form-status", "Test alert status: " + (res.status || "ok"));
+      loadWhatsAppHistory();
+    } catch (error) {
+      setStatus("wa-form-status", "Test failed: " + error.message, true);
+    }
+  });
+}
+
+if ($("wa-refresh")) {
+  $("wa-refresh").addEventListener("click", loadWhatsAppHistory);
+}
+
 refreshHealth();
 refreshState();
 refreshEvents();
 refreshSource();
 loadBenchmarks();
+loadWhatsAppConfig();
+loadWhatsAppHistory();
 refreshSnapshot();
 pollUiActions();
 setInterval(refreshHealth, 3000);
 setInterval(refreshState, 2000);
 setInterval(refreshEvents, 4000);
+setInterval(loadWhatsAppHistory, 6000);
 setInterval(refreshSource, 6000);
 setInterval(refreshSnapshot, 1000);
 setInterval(pollUiActions, 1000);

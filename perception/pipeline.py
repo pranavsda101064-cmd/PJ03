@@ -14,13 +14,18 @@ import cv2
 import numpy as np
 
 from common.config import CameraConfig, NetworkConfig, PerceptionConfig
+from common.railway_config import load_railway
 from common.schemas import Event, FaceResult, FrameSample, PoseResult, State, Track, ZoneSummary
 from common.timing import FPSMeter
+from common.whatsapp import WhatsAppNotifier, format_alert_message
 from perception.camera import create_camera
 from perception.classifier import SpeciesClassifier
+from perception.depth import DepthEstimator
 from perception.events import EventEngine
 from perception.face import AdminFaceMatcher
+from perception.identity import SpatialIdentity, format_display_id
 from perception.pose import create_pose_estimator
+from perception.rail import RailwayEngine
 from perception.tracker import create_tracker
 
 LOGGER = logging.getLogger(__name__)
@@ -37,6 +42,12 @@ def _create_behaviour(cfg: Any) -> Any | None:
     except Exception:
         LOGGER.debug("behaviour engine unavailable", exc_info=True)
         return None
+
+
+def _rail_elephant_labels(perception: PerceptionConfig) -> set[str]:
+    """Return configured elephant class names."""
+    labels = set(perception.detector.classes or [])
+    return {label for label in labels if "elephant" in label.lower()} or {"elephant"}
 
 
 def _fit_sample_frame(frame: np.ndarray, max_side: int = FRAME_SAMPLE_MAX_SIDE) -> np.ndarray:
@@ -64,13 +75,16 @@ class PerceptionPipeline:
         behaviour: Any | None = None,
         jobs: Any | None = None,
         classifier: Any | None = None,
+        depth: Any | None = None,
+        identity: Any | None = None,
+        railway: Any | None = None,
     ) -> None:
         self.perception = perception
         self.network = network
         self.camera = camera if camera is not None else create_camera(perception.camera)
         self.tracker = tracker if tracker is not None else create_tracker(perception.tracker, perception.detector)
-        self.face = face if face is not None else AdminFaceMatcher(perception.face)
-        self.pose = pose if pose is not None else create_pose_estimator(perception.pose, perception.detector)
+        self.face = face if face is not None else AdminFaceMatcher(perception.face) if perception.face.enabled else None
+        self.pose = pose if pose is not None else create_pose_estimator(perception.pose, perception.detector) if perception.pose.enabled else None
         self.events = events if events is not None else EventEngine(perception.events, perception.zones)
         self.behaviour = behaviour if behaviour is not None else _create_behaviour(perception.behaviour)
         if classifier is None and perception.classifier.enabled and Path(perception.classifier.weights).is_file():
@@ -78,6 +92,16 @@ class PerceptionPipeline:
         self.classifier = classifier
         self._classifier_calls = 0
         self._species: dict[int, tuple[str, float]] = {}
+        self.depth = depth if depth is not None else DepthEstimator(perception.depth)
+        self.identity = identity if identity is not None else SpatialIdentity(labels=_rail_elephant_labels(perception))
+        cfg = None
+        if perception.railway.enabled:
+            try:
+                cfg = load_railway(perception.railway.config_path)
+            except Exception:
+                LOGGER.exception("railway config failed to load; safety layer disabled")
+        self.railway = railway if railway is not None else RailwayEngine(cfg) if cfg is not None else None
+        self.whatsapp = WhatsAppNotifier()
         LOGGER.info("species classifier enabled=%s", self.classifier is not None)
         self._jobs = jobs
         self._history: deque[Event] = deque(maxlen=2000)
@@ -121,18 +145,41 @@ class PerceptionPipeline:
                     track.species = label
                     track.species_conf = round(confidence, 4)
                     self._species[track.track_id] = (label, track.species_conf)
+        tracks = list(self.identity.assign(tracks, ts, frame.shape, frame=frame))
+        tracks = list(self.depth.estimate(tracks, frame, ts))
         person_boxes = [(track.track_id, track.box) for track in tracks if track.label == "person"]
-        face_results: list[FaceResult] = self.face.identify(frame, person_boxes) if person_boxes else []
-        pose_results: list[PoseResult] = self.pose.estimate(frame, person_boxes) if person_boxes else []
+        face_results: list[FaceResult] = self.face.identify(frame, person_boxes) if person_boxes and self.face is not None else []
+        pose_results: list[PoseResult] = self.pose.estimate(frame, person_boxes) if person_boxes and self.pose is not None else []
         zones = self.events.zones
         if zones:
             for track in tracks:
                 track.zone = self.events.zone_for_track(track, frame.shape)
+        railway_alerts: list[tuple[str, int | None, str | None, dict[str, Any]]] = []
+        if self.railway is not None:
+            tracks, railway_alerts = self.railway.update(tracks, ts, frame.shape)
         new_events = list(self.events.update(tracks, frame, face_results, pose_results, ts=ts))
+        for event_type, track_id, label, detail in railway_alerts:
+            new_events.append(
+                self.events.emit_external(event_type, detail, frame, ts, track_id=track_id, label=label)
+            )
         if self.behaviour is not None:
             drained = self.behaviour.drain_events()
             if drained:
                 new_events.extend(drained)
+        for event in new_events:
+            dedup = str(event.detail.get("elephant_id") or event.track_id or "sys")
+            if self.whatsapp.should_notify(event.type, dedup):
+                detail = dict(event.detail)
+                if self.railway is not None:
+                    detail.setdefault("train_state", self.railway.train_state)
+                    detail.setdefault("train_speed_kmh", self.railway.train_speed_kmh)
+                    detail.setdefault("risk_level", self.railway.risk)
+                msg = format_alert_message(event.type, detail, zone=event.zone, track_id=event.track_id, ts=event.ts)
+                threading.Thread(
+                    target=self.whatsapp.send,
+                    args=(msg, event.type, detail),
+                    daemon=True,
+                ).start()
         latency = (time.perf_counter() - started) * 1000.0
         fps = self._fps.tick()
         annotated = self._annotate(frame, tracks, face_results, pose_results)
@@ -154,6 +201,9 @@ class PerceptionPipeline:
                 admin_present=any(result.is_admin for result in face_results),
                 zones=self._zone_summary(tracks),
                 last_events=list(self._recent),
+                risk_level=self.railway.risk if self.railway is not None else "none",
+                risk_detail=self.railway.detail if self.railway is not None else {},
+                train_state=self.railway.train_state if self.railway is not None else "unknown",
             )
         return new_events
 
@@ -172,27 +222,122 @@ class PerceptionPipeline:
         pose_results: list[PoseResult],
     ) -> np.ndarray:
         canvas = frame.copy()
+        h, w = canvas.shape[:2]
+
+        # Draw railway corridor zones when configured
+        if self.railway is not None:
+            zone_styles = [
+                ("danger_zone", (0, 158, 245), "DANGER ZONE"),
+                ("track_zone", (38, 38, 220), "RAILWAY TRACK"),
+            ]
+            for attr, zcolor, ztitle in zone_styles:
+                poly = getattr(self.railway.cfg, attr, None)
+                if poly and len(poly) >= 3:
+                    pts = np.array([[int(px * w), int(py * h)] for px, py in poly], dtype=np.int32)
+                    cv2.polylines(canvas, [pts], isClosed=True, color=zcolor, thickness=2, lineType=cv2.LINE_AA)
+                    cv2.putText(
+                        canvas,
+                        ztitle,
+                        (int(pts[0][0]) + 6, max(18, int(pts[0][1]) + 18)),
+                        cv2.FONT_HERSHEY_SIMPLEX,
+                        0.45,
+                        zcolor,
+                        1,
+                        cv2.LINE_AA,
+                    )
+
         admin_map = {result.track_id: result.is_admin for result in face_results}
         pose_map = {result.track_id: result for result in pose_results}
+        placed_labels: list[tuple[int, int, int, int]] = []
+
         for track in tracks:
             x1, y1, x2, y2 = (int(v) for v in track.box)
             is_admin = admin_map.get(track.track_id, False)
-            color = (0, 255, 0) if is_admin else (0, 165, 255) if track.label == "person" else (255, 200, 0)
-            cv2.rectangle(canvas, (x1, y1), (x2, y2), color, 2)
-            label = f"{track.label}:{track.track_id}"
-            if track.species and track.species != track.label:
-                label += f" [{track.species}]"
-            if is_admin:
-                label += " ADMIN"
-            if track.behaviour:
-                label += f" {track.behaviour}"
-            if track.zone:
-                label += f" [{track.zone}]"
-            cv2.putText(canvas, label, (x1, max(12, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
+            if track.label == "train":
+                color = (216, 78, 29)  # Steel Blue (BGR)
+            elif track.risk == "high":
+                color = (38, 38, 220)  # Signal Red
+            elif track.risk == "medium":
+                color = (11, 158, 245)  # Amber
+            elif is_admin or track.label == "elephant":
+                color = (61, 168, 21)  # Emerald
+            else:
+                color = (140, 110, 40)
+
+            cv2.rectangle(canvas, (x1, y1), (x2, y2), color, 2, cv2.LINE_AA)
+
+            if track.label == "train":
+                speed_txt = f" {track.speed:.0f} km/h" if (track.speed or 0.0) >= 2.5 else ""
+                state_txt = (track.behaviour or "detected").split()[0].title()
+                label = f"Train | {state_txt}{speed_txt}"
+            else:
+                id_tag = format_display_id(track.elephant_id, track.track_id)
+                species_txt = track.species if (track.species and track.species != track.label) else track.label.title()
+                parts = [id_tag, species_txt]
+                if track.behaviour and track.behaviour not in {"stationary", "unknown"}:
+                    parts.append(track.behaviour.replace("_", " ").title())
+                if track.zone:
+                    parts.append(f"[{track.zone.replace('_', ' ')}]")
+                if track.risk in {"high", "medium"}:
+                    parts.append(f"RISK:{track.risk.upper()}")
+                if is_admin:
+                    parts.append("ADMIN")
+                label = " | ".join(parts)
+
+            font = cv2.FONT_HERSHEY_SIMPLEX
+            scale = 0.5
+            thick = 1
+            (tw, th), baseline = cv2.getTextSize(label, font, scale, thick)
+            pad_x, pad_y = 6, 4
+            lw = tw + pad_x * 2
+            lh = th + pad_y * 2 + baseline
+            lx1 = max(2, min(w - lw - 2, x1))
+            ly1 = max(2, y1 - lh - 2)
+
+            # Shift vertically if this label pill overlaps any already-placed label pill
+            for _ in range(8):
+                lx2, ly2 = lx1 + lw, ly1 + lh
+                overlap = any(
+                    not (lx2 <= px1 or lx1 >= px2 or ly2 <= py1 or ly1 >= py2)
+                    for px1, py1, px2, py2 in placed_labels
+                )
+                if not overlap:
+                    break
+                next_y = ly1 - lh - 3
+                ly1 = next_y if next_y >= 2 else min(h - lh - 2, ly1 + lh + 3)
+
+            lx2, ly2 = min(w - 2, lx1 + lw), min(h - 2, ly1 + lh)
+            placed_labels.append((lx1, ly1, lx2, ly2))
+            cv2.rectangle(canvas, (lx1, ly1), (lx2, ly2), color, -1)
+            cv2.putText(
+                canvas,
+                label,
+                (lx1 + pad_x, ly2 - pad_y - baseline + 1),
+                font,
+                scale,
+                (255, 255, 255),
+                thick,
+                cv2.LINE_AA,
+            )
+
             pose = pose_map.get(track.track_id)
             if pose is not None and pose.posture != "unknown":
                 text = pose.posture if not pose.gesture else f"{pose.posture} {pose.gesture}"
-                cv2.putText(canvas, text, (x1, min(canvas.shape[0] - 6, y2 + 18)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+                cv2.putText(canvas, text, (x1, min(h - 6, y2 + 18)), font, 0.48, (255, 255, 255), 1, cv2.LINE_AA)
+
+        # Compact industrial HUD bar at top-left
+        elephants = sum(1 for t in tracks if t.label == "elephant")
+        on_track = sum(1 for t in tracks if t.label == "elephant" and t.risk == "high")
+        if self.railway is not None:
+            t_state = self.railway.train_state.upper()
+            t_spd = f" {self.railway.train_speed_kmh:.0f}km/h" if self.railway.train_speed_kmh >= 2.5 else ""
+            r_lvl = self.railway.risk.upper()
+            hud = f"ELEPHANTS: {elephants} | ON TRACK: {on_track} | TRAIN: {t_state}{t_spd} | RISK: {r_lvl}"
+        else:
+            hud = f"ELEPHANTS: {elephants} | TRACKS: {len(tracks)}"
+        (hw, hh), _ = cv2.getTextSize(hud, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
+        cv2.rectangle(canvas, (8, 8), (min(w - 8, 20 + hw), 32), (24, 30, 41), -1)
+        cv2.putText(canvas, hud, (14, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (245, 248, 252), 1, cv2.LINE_AA)
         return canvas
 
     def get_state(self) -> State:
@@ -312,6 +457,15 @@ class PerceptionPipeline:
             self.camera = new_camera
             self.tracker = new_tracker
             self.events.reset()
+            identity_reset = getattr(self.identity, "reset", None)
+            if callable(identity_reset):
+                identity_reset()
+            depth_reset = getattr(self.depth, "reset", None)
+            if callable(depth_reset):
+                depth_reset()
+            railway_reset = getattr(self.railway, "reset", None)
+            if callable(railway_reset):
+                railway_reset()
             face_reset = getattr(self.face, "reset", None)
             if callable(face_reset):
                 face_reset()

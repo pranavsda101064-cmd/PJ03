@@ -61,16 +61,16 @@ def wait_for(supervisor: Supervisor, predicate, timeout: float = 12.0) -> bool:
 
 def test_load_orchestrator_roles():
     cfg = load_orchestrator()
-    assert {"perception", "brain", "jetson", "brain-node", "all", "laptop"} <= set(cfg.roles)
+    assert {"perception", "brain", "voice", "jetson", "brain-node", "all", "laptop"} <= set(cfg.roles)
     assert cfg.roles["perception"][0].command == ["-m", "perception.main"]
-    assert cfg.roles["brain"][0].command == ["-m", "brain.main"]
-    assert len(cfg.roles["all"]) == 3
+    assert cfg.roles["brain"][0].command == ["-m", "brain.main", "--no-audio"]
+    assert cfg.roles["voice"][0].command == ["-m", "brain.voice_node"]
+    assert len(cfg.roles["all"]) == 4
     assert len(cfg.roles["laptop"]) == 4
     names = {service.name for service in cfg.roles["laptop"]}
-    assert names == {"perception", "brain", "airllm", "dashboard"}
-    dashboard = next(service for service in cfg.roles["laptop"] if service.name == "dashboard")
-    assert dashboard.command == ["-m", "dashboard.server"]
-    assert dashboard.health_url == "http://127.0.0.1:8501/health"
+    assert names == {"perception", "brain", "voice", "dashboard"}
+    assert len(cfg.roles["jetson"]) == 2
+    assert {service.name for service in cfg.roles["brain-node"]} == {"voice", "dashboard"}
     dashboard = next(service for service in cfg.roles["laptop"] if service.name == "dashboard")
     assert dashboard.command == ["-m", "dashboard.server"]
     assert dashboard.health_url == "http://127.0.0.1:8501/health"
